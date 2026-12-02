@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+import OBR from "@owlbear-rodeo/sdk";
+import { useCharacters, useObrReady, useParty, usePlayer, useSceneReady } from "./hooks";
+import { canEdit } from "./storage";
+import ImportPanel from "./ImportPanel";
+import Sheet from "./Sheet";
+
+type View = { mode: "list" } | { mode: "import" } | { mode: "sheet"; id: string };
+
+export default function App() {
+  const obrReady = useObrReady();
+  const sceneReady = useSceneReady(obrReady);
+  const { player, selection } = usePlayer(obrReady);
+  const characters = useCharacters(obrReady && sceneReady);
+  const party = useParty(obrReady);
+  const [view, setView] = useState<View>({ mode: "list" });
+
+  // If the open character's token is deleted or detached, fall back to the list.
+  useEffect(() => {
+    if (view.mode === "sheet" && !characters.some((c) => c.id === view.id)) {
+      setView({ mode: "list" });
+    }
+  }, [characters, view]);
+
+  if (!OBR.isAvailable) {
+    return (
+      <main className="app">
+        <p className="notice">หน้านี้ต้องเปิดผ่าน Owlbear Rodeo ในรูปแบบ extension</p>
+      </main>
+    );
+  }
+  if (!obrReady || !player) {
+    return (
+      <main className="app">
+        <p className="muted">กำลังเชื่อมต่อ…</p>
+      </main>
+    );
+  }
+  if (!sceneReady) {
+    return (
+      <main className="app">
+        <p className="muted">เปิดซีนในห้องก่อน แล้วค่อยใช้ extension นี้</p>
+      </main>
+    );
+  }
+
+  if (view.mode === "import") {
+    return (
+      <main className="app">
+        <ImportPanel
+          player={player}
+          selection={selection}
+          characters={characters}
+          party={party}
+          onCancel={() => setView({ mode: "list" })}
+          onDone={(id) => setView({ mode: "sheet", id })}
+        />
+      </main>
+    );
+  }
+
+  if (view.mode === "sheet") {
+    const token = characters.find((c) => c.id === view.id);
+    if (!token) return null;
+    return (
+      <main className="app">
+        <Sheet token={token} player={player} onBack={() => setView({ mode: "list" })} />
+      </main>
+    );
+  }
+
+  const sorted = [...characters].sort((a, b) => {
+    const mineA = a.character.ownerId === player.id ? 0 : 1;
+    const mineB = b.character.ownerId === player.id ? 0 : 1;
+    return mineA - mineB || a.character.name.localeCompare(b.character.name);
+  });
+
+  return (
+    <main className="app">
+      <section className="panel">
+        <header className="panel-head">
+          <h2>ตัวละครในซีน</h2>
+          <button className="primary small-btn" onClick={() => setView({ mode: "import" })}>
+            + นำเข้า
+          </button>
+        </header>
+
+        {sorted.length === 0 ? (
+          <div className="empty">
+            <p>ยังไม่มีตัวละครในซีนนี้</p>
+            <p className="muted">
+              เลือกโทเค็นบนแผนที่ แล้วกด "นำเข้า" เพื่อผูกไฟล์ JSON จาก Fultimator
+            </p>
+          </div>
+        ) : (
+          <ul className="plain list">
+            {sorted.map(({ id, character: c }) => {
+              const pct = c.hp.max > 0 ? Math.round((c.hp.current / c.hp.max) * 100) : 0;
+              return (
+                <li key={id}>
+                  <button
+                    className={`list-item${selection.includes(id) ? " selected" : ""}`}
+                    onClick={() => setView({ mode: "sheet", id })}
+                  >
+                    <span className="list-main">
+                      <strong>{c.name}</strong>
+                      <span className="muted">
+                        Lv {c.level} · {c.classes.map((x) => x.name).join(" / ")}
+                      </span>
+                      <span className="muted small">
+                        {c.ownerName || "ไม่ระบุเจ้าของ"}
+                        {!canEdit(c, player) && " · ดูอย่างเดียว"}
+                      </span>
+                    </span>
+                    <span className="list-hp">
+                      <span className="small">
+                        HP {c.hp.current}/{c.hp.max}
+                      </span>
+                      <span className="bar mini" aria-hidden>
+                        <span className="bar-fill" style={{ width: `${pct}%` }} />
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </main>
+  );
+}
