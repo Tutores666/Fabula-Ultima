@@ -191,7 +191,6 @@ export async function simulatePhysicsRoll(
     return { body, spec };
   });
 
-  const started = performance.now();
   const timeoutMs = options.timeoutMs ?? 12000;
   let elapsed = 0;
   let settledFrames = 0;
