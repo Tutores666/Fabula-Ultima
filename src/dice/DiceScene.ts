@@ -47,6 +47,22 @@ const TEX_SIZE = 192;
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
+// Cannon's tray uses Z-up; the overlay camera uses Y-up.
+// Rotate the entire physical coordinate frame +90 degrees around X.
+const PHYSICS_TO_VIEW = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
+const VIEW_TO_PHYSICS = PHYSICS_TO_VIEW.clone().invert();
+
+function physicsPositionToView(position: [number, number, number]): Vector3 {
+  return new Vector3(position[0], position[2] + 2.5, -position[1]);
+}
+
+function physicsQuaternionToView(rotation: [number, number, number, number]): Quaternion {
+  return PHYSICS_TO_VIEW.clone()
+    .multiply(new Quaternion(...rotation))
+    .multiply(VIEW_TO_PHYSICS)
+    .normalize();
+}
+
 function faceTexture(face: FaceInfo, color: string): CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = TEX_SIZE;
@@ -210,14 +226,12 @@ export class DiceScene {
       const align = new Quaternion().setFromUnitVectors(face.normal, new Vector3(0, 0, 1));
       const twist = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), rand(0, Math.PI * 2));
       const finalQuat = spec.finalQuaternion
-        ? new Quaternion(...spec.finalQuaternion).normalize()
+        ? physicsQuaternionToView(spec.finalQuaternion)
         : twist.multiply(align);
 
       const side = Math.random() < 0.5 ? -1 : 1;
-      // Physics uses a top-down tray: X/Y are tray coordinates and Z is height.
-      // Shift the physical floor (-2.5) to the overlay's shadow plane origin.
       const end = spec.finalPosition
-        ? new Vector3(spec.finalPosition[0], spec.finalPosition[1], spec.finalPosition[2] + 2.5)
+        ? physicsPositionToView(spec.finalPosition)
         : new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
       const start = new Vector3(side * (halfW + 4), rand(-halfH * 0.8, halfH * 0.8), 0);
 
@@ -285,12 +299,14 @@ export class DiceScene {
         const fraction = Math.min(1, scaled - index);
         const from = d.trajectory[index];
         const to = d.trajectory[index + 1];
-        x = from.position[0] + (to.position[0] - from.position[0]) * fraction;
-        y = from.position[1] + (to.position[1] - from.position[1]) * fraction;
-        depth = from.position[2] + (to.position[2] - from.position[2]) * fraction + 2.5;
+        const fromPosition = physicsPositionToView(from.position);
+        const toPosition = physicsPositionToView(to.position);
+        x = fromPosition.x + (toPosition.x - fromPosition.x) * fraction;
+        y = fromPosition.y + (toPosition.y - fromPosition.y) * fraction;
+        depth = fromPosition.z + (toPosition.z - fromPosition.z) * fraction;
         lift = 0;
-        const q1 = new Quaternion(...from.quaternion);
-        const q2 = new Quaternion(...to.quaternion);
+        const q1 = physicsQuaternionToView(from.quaternion);
+        const q2 = physicsQuaternionToView(to.quaternion);
         d.mesh.quaternion.copy(q1.slerp(q2, fraction));
       } else {
         d.mesh.quaternion.copy(d.finalQuat);
