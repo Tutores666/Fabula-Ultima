@@ -63,8 +63,9 @@ function main() {
         color: ATTR_COLOR[entry.a[i]],
         finalQuaternion: entry.physicsQuaternions?.[i],
         finalPosition: entry.physicsPositions?.[i],
+        trajectory: entry.physicsFrames?.map((frame) => frame.dice[i]),
       })),
-      { reduceMotion, totalMs: ROLL_ANIM_MS }
+      { reduceMotion, totalMs: entry.physicsDurationMs ?? ROLL_ANIM_MS }
     );
   } catch {
     // WebGL unavailable: the result banner still tells everyone the outcome.
@@ -77,8 +78,9 @@ function main() {
   }
 
   scene?.start();
-  window.setTimeout(() => showBanner(entry), reduceMotion ? 150 : ROLL_ANIM_MS);
-  window.setTimeout(() => document.body.classList.add("leaving"), ROLL_ANIM_MS + BANNER_MS - 450);
+  const animationMs = reduceMotion ? 150 : (entry.physicsDurationMs ?? ROLL_ANIM_MS);
+  window.setTimeout(() => showBanner(entry), animationMs);
+  window.setTimeout(() => document.body.classList.add("leaving"), animationMs + BANNER_MS - 450);
 }
 
 main();
