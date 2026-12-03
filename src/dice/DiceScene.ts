@@ -214,8 +214,10 @@ export class DiceScene {
         : twist.multiply(align);
 
       const side = Math.random() < 0.5 ? -1 : 1;
+      // Physics uses a top-down tray: X/Y are tray coordinates and Z is height.
+      // Shift the physical floor (-2.5) to the overlay's shadow plane origin.
       const end = spec.finalPosition
-        ? new Vector3(spec.finalPosition[0], spec.finalPosition[1], 0)
+        ? new Vector3(spec.finalPosition[0], spec.finalPosition[1], spec.finalPosition[2] + 2.5)
         : new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
       const start = new Vector3(side * (halfW + 4), rand(-halfH * 0.8, halfH * 0.8), 0);
 
@@ -274,6 +276,7 @@ export class DiceScene {
       const travel = 1 - Math.pow(1 - t, 2.2);
       let x = d.start.x + (d.end.x - d.start.x) * travel;
       let y = d.start.y + (d.end.y - d.start.y) * travel;
+      let depth = d.start.z + (d.end.z - d.start.z) * travel;
       let lift = t >= 1 ? 0 : Math.abs(Math.sin(Math.PI * 3 * Math.pow(t, 0.8))) * 3.2 * Math.pow(1 - t, 1.6);
 
       if (d.trajectory && d.trajectory.length > 1) {
@@ -284,6 +287,7 @@ export class DiceScene {
         const to = d.trajectory[index + 1];
         x = from.position[0] + (to.position[0] - from.position[0]) * fraction;
         y = from.position[1] + (to.position[1] - from.position[1]) * fraction;
+        depth = from.position[2] + (to.position[2] - from.position[2]) * fraction + 2.5;
         lift = 0;
         const q1 = new Quaternion(...from.quaternion);
         const q2 = new Quaternion(...to.quaternion);
@@ -294,7 +298,8 @@ export class DiceScene {
         d.mesh.quaternion.premultiply(spin);
       }
 
-      d.mesh.position.set(x, y, lift);
+      // Preserve the actual rigid-body height/depth instead of flattening every frame to Z=0.
+      d.mesh.position.set(x, y, depth + lift);
 
       d.shadow.position.set(x + 0.35, y - 0.45, -1.6);
       const s = d.baseScale * (2.2 + lift * 0.35);
