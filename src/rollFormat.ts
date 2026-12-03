@@ -72,6 +72,8 @@ export const isRollEntry = (v: unknown): v is RollEntry => {
           q.every((n) => typeof n === "number" && Number.isFinite(n)) &&
           Math.abs(Math.hypot(q[0], q[1], q[2], q[3]) - 1) < 0.02
         ))) &&
+    (e.physicsDurationMs === undefined || (typeof e.physicsDurationMs === "number" && Number.isFinite(e.physicsDurationMs) && e.physicsDurationMs >= 0 && e.physicsDurationMs <= 12000)) &&
+    (e.physicsFrames === undefined || (Array.isArray(e.physicsFrames) && e.physicsFrames.length <= 200 && e.physicsFrames.every((frame) => frame && Array.isArray(frame.dice) && frame.dice.length === 2 && frame.dice.every((die) => die && Array.isArray(die.position) && die.position.length === 3 && die.position.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 100) && Array.isArray(die.quaternion) && die.quaternion.length === 4 && die.quaternion.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.abs(Math.hypot(...die.quaternion) - 1) < 0.02)))) &&
     (e.physicsPositions === undefined ||
       (Array.isArray(e.physicsPositions) &&
         e.physicsPositions.length === 2 &&
