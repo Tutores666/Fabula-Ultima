@@ -104,10 +104,13 @@ export default function RollPanel({ c, player }: Props) {
       await OBR.notification.show("ส่งผลทอยให้คนอื่นไม่สำเร็จ (ผลยังแสดงในหน้านี้)", "WARNING");
     }
     window.clearTimeout(timer.current);
+    const revealDelay = overlayEnabled()
+      ? (physicsDurationMs ?? REVEAL_MS - 300) + 300
+      : 0;
     timer.current = window.setTimeout(() => {
       setLast(entry);
       setBusy(false);
-    }, overlayEnabled() ? REVEAL_MS : 0);
+    }, revealDelay);
   };
 
   const weapons = c.gear.filter((g) => g.kind === "weapon");
