@@ -169,11 +169,11 @@ export async function simulatePhysicsRoll(
       secureRange(-13, 13)
     );
     world.addBody(body);
-    body.addEventListener("collide", (event: Event) => {
-      const collision = event as Event & {
-        contact?: { getImpactVelocityAlongNormal?: () => number };
-      };
-      const impact = Math.abs(collision.contact?.getImpactVelocityAlongNormal?.() ?? 0);
+    body.addEventListener("collide", () => {
+      // Cannon dispatches this event for each contact. Use the body's
+      // instantaneous speed as a bounded impact-volume hint; the result
+      // itself is never derived from audio or presentation data.
+      const impact = body.velocity.length();
       if (impact > 1.2) options.onCollision?.(Math.min(1, impact / 10));
     });
     return { body, spec };
