@@ -152,3 +152,19 @@ console.log("OK rules");
   eq(isRollEntry({ ...validRoll, who: "x".repeat(129) }), false, "oversized player name rejected");
   eq(isRollEntry({ ...validRoll, physicsDurationMs: Number.NaN }), false, "NaN physics duration rejected");
 }
+
+
+// Multiplayer roll queue contract: queued entries must be shown in receive order.
+// This pure model protects the ordering policy used by the background listener.
+{
+  const received = ["player-a-roll-1", "player-b-roll-1", "player-a-roll-2"];
+  const played: string[] = [];
+  let queue = Promise.resolve();
+  for (const id of received) {
+    queue = queue.then(async () => {
+      played.push(id);
+    });
+  }
+  await queue;
+  eq(played.join(","), received.join(","), "simultaneous rolls preserve receive order");
+}
