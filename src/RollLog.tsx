@@ -19,6 +19,7 @@ export function RollCard({ e }: { e: RollEntry }) {
         {outcome && <span className="tag strong">{outcome}</span>}
         <span className="tag">HR {e.hr}</span>
         {e.dmg !== undefined && <span className="tag strong">ดาเมจ {e.dmg}</span>}
+        {e.rollMode && <span className="tag">{e.rollMode === "physics" ? "Physics" : "Fallback"}</span>}
       </div>
     </div>
   );
