@@ -20,6 +20,10 @@ export interface DieSpec {
   /** The face that must end up facing the camera. */
   value: number;
   color: string;
+  /** Final orientation from the authoritative rigid-body simulation. */
+  finalQuaternion?: [number, number, number, number];
+  finalPosition?: [number, number, number];
+  trajectory?: { position: [number, number, number]; quaternion: [number, number, number, number] }[];
 }
 
 interface Runtime {
@@ -33,6 +37,7 @@ interface Runtime {
   delay: number;
   duration: number;
   baseScale: number;
+  trajectory?: { position: [number, number, number]; quaternion: [number, number, number, number] }[];
 }
 
 const CAMERA_Z = 16;
@@ -41,6 +46,8 @@ const DIE_RADIUS = 1.7;
 const TEX_SIZE = 192;
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+// The overlay camera looks straight down the Z axis, matching Cannon's Z-up tray.
 
 function faceTexture(face: FaceInfo, color: string): CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -114,9 +121,9 @@ function shadowTexture(): CanvasTexture {
 }
 
 /**
- * Plays a roll as 3D dice. The outcome is decided before this runs: each die
- * tumbles in from the edge of the screen and always comes to rest with the
- * requested face toward the camera, so every player sees the same result.
+ * Presents the authoritative roll outcome in a synchronized 3D overlay.
+ * Physics-derived final orientations and positions are used when available;
+ * the legacy deterministic animation remains for older/fallback roll entries.
  */
 export class DiceScene {
   private renderer: WebGLRenderer;
@@ -204,10 +211,14 @@ export class DiceScene {
       // Land the chosen face toward the camera, with a random twist around it.
       const align = new Quaternion().setFromUnitVectors(face.normal, new Vector3(0, 0, 1));
       const twist = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), rand(0, Math.PI * 2));
-      const finalQuat = twist.multiply(align);
+      const finalQuat = spec.finalQuaternion
+        ? new Quaternion(...spec.finalQuaternion).normalize()
+        : twist.multiply(align);
 
       const side = Math.random() < 0.5 ? -1 : 1;
-      const end = new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
+      const end = spec.finalPosition
+        ? new Vector3(spec.finalPosition[0], spec.finalPosition[1], spec.finalPosition[2] + 2.5)
+        : new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
       const start = new Vector3(side * (halfW + 4), rand(-halfH * 0.8, halfH * 0.8), 0);
 
       this.dice.push({
@@ -221,6 +232,7 @@ export class DiceScene {
         delay: i * 90,
         duration: this.opts.totalMs - 120 - i * 90,
         baseScale: radius * baseScale,
+        trajectory: spec.trajectory,
       });
     });
   }
@@ -262,19 +274,39 @@ export class DiceScene {
       if (t < 1) allDone = false;
 
       const travel = 1 - Math.pow(1 - t, 2.2);
-      const x = d.start.x + (d.end.x - d.start.x) * travel;
-      const y = d.start.y + (d.end.y - d.start.y) * travel;
-      // Bounce toward the camera, shrinking with every hop.
-      const lift = t >= 1 ? 0 : Math.abs(Math.sin(Math.PI * 3 * Math.pow(t, 0.8))) * 3.2 * Math.pow(1 - t, 1.6);
+      let x = d.start.x + (d.end.x - d.start.x) * travel;
+      let y = d.start.y + (d.end.y - d.start.y) * travel;
+      let depth = d.start.z + (d.end.z - d.start.z) * travel;
+      let lift = t >= 1 ? 0 : Math.abs(Math.sin(Math.PI * 3 * Math.pow(t, 0.8))) * 3.2 * Math.pow(1 - t, 1.6);
 
-      d.mesh.position.set(x, y, lift);
-      spin.setFromAxisAngle(d.spinAxis, d.spinAngle * Math.pow(1 - t, 2));
-      d.mesh.quaternion.copy(d.finalQuat).premultiply(spin);
+      if (d.trajectory && d.trajectory.length > 1) {
+        const scaled = t * (d.trajectory.length - 1);
+        const index = Math.min(d.trajectory.length - 2, Math.floor(scaled));
+        const fraction = Math.min(1, scaled - index);
+        const from = d.trajectory[index];
+        const to = d.trajectory[index + 1];
+        x = from.position[0] + (to.position[0] - from.position[0]) * fraction;
+        y = from.position[1] + (to.position[1] - from.position[1]) * fraction;
+        depth = from.position[2] + (to.position[2] - from.position[2]) * fraction + 2.5;
+        lift = 0;
+        const q1 = new Quaternion(...from.quaternion);
+        const q2 = new Quaternion(...to.quaternion);
+        d.mesh.quaternion.copy(q1.slerp(q2, fraction));
+      } else {
+        d.mesh.quaternion.copy(d.finalQuat);
+        spin.setFromAxisAngle(d.spinAxis, d.spinAngle * Math.pow(1 - t, 2));
+        d.mesh.quaternion.premultiply(spin);
+      }
 
+      // Preserve the actual rigid-body height/depth instead of flattening every frame to Z=0.
+      d.mesh.position.set(x, y, depth + lift);
+
+      // The shadow stays on the tray plane while the die rises and falls.
       d.shadow.position.set(x + 0.35, y - 0.45, -1.6);
-      const s = d.baseScale * (2.2 + lift * 0.35);
+      const s = d.baseScale * (2.2 + Math.max(0, depth) * 0.18);
       d.shadow.scale.set(s, s, 1);
-      (d.shadow.material as MeshBasicMaterial).opacity = (t < 0.02 ? 0 : 0.55) / (1 + lift * 0.7);
+      (d.shadow.material as MeshBasicMaterial).opacity =
+        (t < 0.02 ? 0 : 0.55) / (1 + Math.max(0, depth) * 0.25);
     }
 
     this.renderer.render(this.scene, this.camera);

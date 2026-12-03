@@ -7,13 +7,18 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:import": "tsx scripts/test-import.ts"
+    "test:import": "tsx scripts/test-import.ts",
+    "test:physics-face-resolver": "tsx scripts/test-dice-face-resolver.ts",
+    "test:physics-simulation": "tsx scripts/test-physics-simulation.ts",
+    "analyze:physics-fairness": "tsx scripts/analyze-physics-fairness.ts",
+    "test:rules": "tsx scripts/test-rules.ts"
   },
   "dependencies": {
     "@owlbear-rodeo/sdk": "^3.1.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "cannon-es": "^0.20.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

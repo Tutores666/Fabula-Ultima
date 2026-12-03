@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { ATTR_LABEL, ATTR_ORDER, type AttrKey, type Character, type DieSize } from "./types";
-import { effectiveSizes, runCheck, type CheckResult } from "./rules";
+import { effectiveSizes, runCheck, runCheckWithValues, type CheckResult } from "./rules";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { RollCard } from "./RollLog";
 import { sendRoll } from "./broadcast";
-import { REVEAL_MS } from "./dice/constants";
+import { ATTR_COLOR, REVEAL_MS } from "./dice/constants";
+import { simulatePhysicsRoll } from "./dice/physicsSimulation";
 import { overlayEnabled } from "./settings";
 import type { PlayerInfo } from "./storage";
 
@@ -45,19 +46,56 @@ export default function RollPanel({ c, player }: Props) {
   }) => {
     if (busy) return;
     setBusy(true);
-    const result: CheckResult = runCheck({
+    const input = {
       attrs: opts.attrs,
-      sizes: [sizes[opts.attrs[0]], sizes[opts.attrs[1]]],
+      sizes: [sizes[opts.attrs[0]], sizes[opts.attrs[1]]] as [DieSize, DieSize],
       modifier: opts.modifier,
       dl: dlValue,
       damageBase: opts.damageBase,
-    });
-    const entry = makeEntry(result, {
-      who: player.name,
-      whoId: player.id,
-      char: c.name,
-      label: opts.label,
-    });
+    };
+
+    let result: CheckResult;
+    let rollMode: "physics" | "fallback" = "physics";
+    let physicsQuaternions: [number, number, number, number][] | undefined;
+    let physicsPositions: [number, number, number][] | undefined;
+    let physicsFrames: import("./dice/physicsSimulation").PhysicsFrame[] | undefined;
+    let physicsDurationMs: number | undefined;
+    try {
+      const physical = await simulatePhysicsRoll([
+        { sides: input.sizes[0], color: ATTR_COLOR[opts.attrs[0]] },
+        { sides: input.sizes[1], color: ATTR_COLOR[opts.attrs[1]] },
+      ]);
+      result = runCheckWithValues(input, [
+        physical.dice[0].value,
+        physical.dice[1].value,
+      ]);
+      physicsQuaternions = physical.dice.map((die) => die.quaternion);
+      physicsPositions = physical.dice.map((die) => die.position);
+      physicsFrames = physical.frames;
+      physicsDurationMs = physical.durationMs;
+    } catch {
+      // Never silently disguise a conventional random roll as a physics roll.
+      rollMode = "fallback";
+      result = runCheck(input);
+      OBR.notification.show(
+        "เต๋าฟิสิกส์ไม่สามารถหยุดได้ จึงใช้การสุ่มมาตรฐานแทน",
+        "WARNING"
+      ).catch(() => undefined);
+    }
+
+    const entry = {
+      ...makeEntry(result, {
+        who: player.name,
+        whoId: player.id,
+        char: c.name,
+        label: opts.label,
+      }),
+      rollMode,
+      physicsQuaternions,
+      physicsPositions,
+      physicsFrames,
+      physicsDurationMs,
+    };
     // Everyone (including this client) plays the dice, then the result shows.
     sendRoll(entry).catch(() => undefined);
     try {
@@ -66,10 +104,13 @@ export default function RollPanel({ c, player }: Props) {
       await OBR.notification.show("ส่งผลทอยให้คนอื่นไม่สำเร็จ (ผลยังแสดงในหน้านี้)", "WARNING");
     }
     window.clearTimeout(timer.current);
+    const revealDelay = overlayEnabled()
+      ? (physicsDurationMs ?? REVEAL_MS - 300) + 300
+      : 0;
     timer.current = window.setTimeout(() => {
       setLast(entry);
       setBusy(false);
-    }, overlayEnabled() ? REVEAL_MS : 0);
+    }, revealDelay);
   };
 
   const weapons = c.gear.filter((g) => g.kind === "weapon");

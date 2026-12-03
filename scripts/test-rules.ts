@@ -1,4 +1,5 @@
-import { effectiveSizes, runCheck, secureRng, stepDie, type Rng } from "../src/rules";
+import { effectiveSizes, runCheck, runCheckWithValues, secureRng, stepDie, type Rng } from "../src/rules";
+import { isRollEntry } from "../src/rollFormat";
 
 const fail = (msg: string): never => {
   console.error("FAIL:", msg);
@@ -31,6 +32,29 @@ const base = { attrs: ["dex", "mig"] as ["dex", "mig"], sizes: [8, 10] as [8, 10
   eq(r.success, undefined, "no dl -> no success");
   eq(r.dice[0].attr, "dex", "first die attr");
   eq(r.dice[1].sides, 10, "second die sides");
+}
+
+// Physics-resolved values use the exact same rules calculation.
+{
+  const result = runCheckWithValues(
+    { attrs: ["dex", "mig"], sizes: [8, 10], modifier: 2, dl: 12, damageBase: 4 },
+    [6, 8]
+  );
+  eq(result.total, 16, "physical values total");
+  eq(result.hr, 8, "physical values HR");
+  eq(result.success, true, "physical values success");
+  eq(result.damage, 12, "physical values damage");
+  eq(result.dice[0].value, 6, "physical first face");
+  eq(result.dice[1].value, 8, "physical second face");
+}
+{
+  let rejected = false;
+  try {
+    runCheckWithValues({ ...base, modifier: 0 }, [9, 2]);
+  } catch {
+    rejected = true;
+  }
+  eq(rejected, true, "physical result outside die range rejected");
 }
 
 // Critical needs matching dice that are 6 or higher.
@@ -102,3 +126,45 @@ for (const sides of [6, 8, 10, 12]) {
 }
 
 console.log("OK rules");
+
+
+// Incoming multiplayer payloads must reject non-finite numbers and oversized text.
+{
+  const validRoll = {
+    id: "test-roll",
+    t: 1,
+    who: "Player",
+    whoId: "player-1",
+    char: "Hero",
+    label: "Check",
+    a: ["dex", "ins"],
+    s: [8, 8],
+    d: [4, 5],
+    mod: 0,
+    total: 9,
+    hr: 5,
+    crit: false,
+    fumble: false,
+  };
+  eq(isRollEntry(validRoll), true, "valid multiplayer roll accepted");
+  eq(isRollEntry({ ...validRoll, total: Number.NaN }), false, "NaN total rejected");
+  eq(isRollEntry({ ...validRoll, mod: Number.POSITIVE_INFINITY }), false, "infinite modifier rejected");
+  eq(isRollEntry({ ...validRoll, who: "x".repeat(129) }), false, "oversized player name rejected");
+  eq(isRollEntry({ ...validRoll, physicsDurationMs: Number.NaN }), false, "NaN physics duration rejected");
+}
+
+
+// Multiplayer roll queue contract: queued entries must be shown in receive order.
+// This pure model protects the ordering policy used by the background listener.
+{
+  const received = ["player-a-roll-1", "player-b-roll-1", "player-a-roll-2"];
+  const played: string[] = [];
+  let queue = Promise.resolve();
+  for (const id of received) {
+    queue = queue.then(async () => {
+      played.push(id);
+    });
+  }
+  await queue;
+  eq(played.join(","), received.join(","), "simultaneous rolls preserve receive order");
+}

@@ -1,6 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import type { AttrKey, DieSize } from "./types";
 import type { CheckResult } from "./rules";
+import type { PhysicsFrame } from "./dice/physicsSimulation";
 
 /**
  * Rolls are stored in each player's own metadata (small, newest first) and
@@ -32,6 +33,14 @@ export interface RollEntry {
   dl?: number;
   ok?: boolean;
   dmg?: number;
+  /** Whether the values came from rigid-body physics or the explicit fallback. */
+  rollMode?: "physics" | "fallback";
+  /** Final rigid-body orientation, retained for the shared 3D presentation. */
+  physicsQuaternions?: [number, number, number, number][];
+  physicsPositions?: [number, number, number][];
+  /** Transient authoritative frames; omitted from persistent player metadata. */
+  physicsFrames?: PhysicsFrame[];
+  physicsDurationMs?: number;
 }
 
 export const readRolls = (metadata: Record<string, unknown> | undefined): RollEntry[] => {
@@ -64,8 +73,9 @@ export function makeEntry(
 export async function pushRoll(entry: RollEntry): Promise<void> {
   const meta = await OBR.player.getMetadata();
   const previous = readRolls(meta);
+  const { physicsFrames: _frames, physicsDurationMs: _duration, ...storedEntry } = entry;
   await OBR.player.setMetadata({
-    [ROLL_KEY]: [entry, ...previous].slice(0, MAX_ROLLS_PER_PLAYER),
+    [ROLL_KEY]: [storedEntry, ...previous].slice(0, MAX_ROLLS_PER_PLAYER),
   });
 }
 

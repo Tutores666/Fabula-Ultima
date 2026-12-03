@@ -31,6 +31,7 @@ function showBanner(e: RollEntry) {
   if (outcome) tags.append(el("span", "tag strong", outcome));
   tags.append(el("span", "tag", `HR ${e.hr}`));
   if (e.dmg !== undefined) tags.append(el("span", "tag strong", `ดาเมจ ${e.dmg}`));
+  if (e.rollMode) tags.append(el("span", "tag", e.rollMode === "physics" ? "Physics" : "Fallback"));
   banner.append(tags);
 
   banner.append(el("div", "banner-who-small", e.who));
@@ -60,8 +61,11 @@ function main() {
         sides,
         value: entry.d[i],
         color: ATTR_COLOR[entry.a[i]],
+        finalQuaternion: entry.physicsQuaternions?.[i],
+        finalPosition: entry.physicsPositions?.[i],
+        trajectory: entry.physicsFrames?.map((frame) => frame.dice[i]),
       })),
-      { reduceMotion, totalMs: ROLL_ANIM_MS }
+      { reduceMotion, totalMs: entry.physicsDurationMs ?? ROLL_ANIM_MS }
     );
   } catch {
     // WebGL unavailable: the result banner still tells everyone the outcome.
@@ -74,8 +78,9 @@ function main() {
   }
 
   scene?.start();
-  window.setTimeout(() => showBanner(entry), reduceMotion ? 150 : ROLL_ANIM_MS);
-  window.setTimeout(() => document.body.classList.add("leaving"), ROLL_ANIM_MS + BANNER_MS - 450);
+  const animationMs = reduceMotion ? 150 : (entry.physicsDurationMs ?? ROLL_ANIM_MS);
+  window.setTimeout(() => showBanner(entry), animationMs);
+  window.setTimeout(() => document.body.classList.add("leaving"), animationMs + BANNER_MS - 450);
 }
 
 main();
