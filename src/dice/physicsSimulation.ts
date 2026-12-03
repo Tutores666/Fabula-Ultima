@@ -189,8 +189,11 @@ export async function simulatePhysicsRoll(
       secureRange(-13, 13)
     );
     world.addBody(body);
-    body.addEventListener("collide", (event: { contact?: { getImpactVelocityAlongNormal?: () => number } }) => {
-      const impact = Math.abs(event.contact?.getImpactVelocityAlongNormal?.() ?? 0);
+    body.addEventListener("collide", (event: Event) => {
+      const collision = event as Event & {
+        contact?: { getImpactVelocityAlongNormal?: () => number };
+      };
+      const impact = Math.abs(collision.contact?.getImpactVelocityAlongNormal?.() ?? 0);
       if (impact > 1.2) options.onCollision?.(Math.min(1, impact / 10));
     });
     return { body, spec };
@@ -200,9 +203,11 @@ export async function simulatePhysicsRoll(
   const timeoutMs = options.timeoutMs ?? 12000;
   let elapsed = 0;
   let settledFrames = 0;
+  let frameCount = 0;
 
   while (elapsed < timeoutMs) {
     world.step(STEP);
+    frameCount++;
     elapsed += STEP * 1000;
     if (bodies.every(({ body }) => body.sleepState === CANNON.Body.SLEEPING)) {
       settledFrames++;
@@ -210,14 +215,13 @@ export async function simulatePhysicsRoll(
     } else {
       settledFrames = 0;
     }
-    if (Math.round(elapsed / STEP / 1000) % 8 === 0) {
+    if (frameCount % 8 === 0) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
 
   if (!bodies.every(({ body }) => body.sleepState === CANNON.Body.SLEEPING)) {
-    for (const { body } of bodies) world.removeBody(body);
-    world.clear();
+    for (const body of [...world.bodies]) world.removeBody(body);
     throw new Error("Physics dice did not settle before timeout");
   }
 
@@ -239,7 +243,6 @@ export async function simulatePhysicsRoll(
     };
   });
 
-  for (const { body } of bodies) world.removeBody(body);
-  world.clear();
+  for (const body of [...world.bodies]) world.removeBody(body);
   return { mode: "physics", dice, durationMs: performance.now() - started };
 }
