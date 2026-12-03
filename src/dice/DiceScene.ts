@@ -23,6 +23,7 @@ export interface DieSpec {
   /** Final orientation from the authoritative rigid-body simulation. */
   finalQuaternion?: [number, number, number, number];
   finalPosition?: [number, number, number];
+  trajectory?: { position: [number, number, number]; quaternion: [number, number, number, number] }[];
 }
 
 interface Runtime {
@@ -36,6 +37,7 @@ interface Runtime {
   delay: number;
   duration: number;
   baseScale: number;
+  trajectory?: { position: [number, number, number]; quaternion: [number, number, number, number] }[];
 }
 
 const CAMERA_Z = 16;
@@ -228,6 +230,7 @@ export class DiceScene {
         delay: i * 90,
         duration: this.opts.totalMs - 120 - i * 90,
         baseScale: radius * baseScale,
+        trajectory: spec.trajectory,
       });
     });
   }
@@ -269,14 +272,29 @@ export class DiceScene {
       if (t < 1) allDone = false;
 
       const travel = 1 - Math.pow(1 - t, 2.2);
-      const x = d.start.x + (d.end.x - d.start.x) * travel;
-      const y = d.start.y + (d.end.y - d.start.y) * travel;
-      // Bounce toward the camera, shrinking with every hop.
-      const lift = t >= 1 ? 0 : Math.abs(Math.sin(Math.PI * 3 * Math.pow(t, 0.8))) * 3.2 * Math.pow(1 - t, 1.6);
+      let x = d.start.x + (d.end.x - d.start.x) * travel;
+      let y = d.start.y + (d.end.y - d.start.y) * travel;
+      let lift = t >= 1 ? 0 : Math.abs(Math.sin(Math.PI * 3 * Math.pow(t, 0.8))) * 3.2 * Math.pow(1 - t, 1.6);
+
+      if (d.trajectory && d.trajectory.length > 1) {
+        const scaled = t * (d.trajectory.length - 1);
+        const index = Math.min(d.trajectory.length - 2, Math.floor(scaled));
+        const fraction = Math.min(1, scaled - index);
+        const from = d.trajectory[index];
+        const to = d.trajectory[index + 1];
+        x = from.position[0] + (to.position[0] - from.position[0]) * fraction;
+        y = from.position[1] + (to.position[1] - from.position[1]) * fraction;
+        lift = 0;
+        const q1 = new Quaternion(...from.quaternion);
+        const q2 = new Quaternion(...to.quaternion);
+        d.mesh.quaternion.copy(q1.slerp(q2, fraction));
+      } else {
+        d.mesh.quaternion.copy(d.finalQuat);
+        spin.setFromAxisAngle(d.spinAxis, d.spinAngle * Math.pow(1 - t, 2));
+        d.mesh.quaternion.premultiply(spin);
+      }
 
       d.mesh.position.set(x, y, lift);
-      spin.setFromAxisAngle(d.spinAxis, d.spinAngle * Math.pow(1 - t, 2));
-      d.mesh.quaternion.copy(d.finalQuat).premultiply(spin);
 
       d.shadow.position.set(x + 0.35, y - 0.45, -1.6);
       const s = d.baseScale * (2.2 + lift * 0.35);
