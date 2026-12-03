@@ -31,6 +31,7 @@ function showBanner(e: RollEntry) {
   if (outcome) tags.append(el("span", "tag strong", outcome));
   tags.append(el("span", "tag", `HR ${e.hr}`));
   if (e.dmg !== undefined) tags.append(el("span", "tag strong", `ดาเมจ ${e.dmg}`));
+  if (e.rollMode) tags.append(el("span", "tag", e.rollMode === "physics" ? "Physics" : "Fallback"));
   banner.append(tags);
 
   banner.append(el("div", "banner-who-small", e.who));
