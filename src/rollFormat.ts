@@ -61,6 +61,16 @@ export const isRollEntry = (v: unknown): v is RollEntry => {
     typeof e.total === "number" &&
     typeof e.hr === "number" &&
     typeof e.crit === "boolean" &&
-    typeof e.fumble === "boolean"
+    typeof e.fumble === "boolean" &&
+    (e.rollMode === undefined || e.rollMode === "physics" || e.rollMode === "fallback") &&
+    (e.physicsQuaternions === undefined ||
+      (Array.isArray(e.physicsQuaternions) &&
+        e.physicsQuaternions.length === 2 &&
+        e.physicsQuaternions.every((q) =>
+          Array.isArray(q) &&
+          q.length === 4 &&
+          q.every((n) => typeof n === "number" && Number.isFinite(n)) &&
+          Math.abs(Math.hypot(q[0], q[1], q[2], q[3]) - 1) < 0.02
+        )))
   );
 };
