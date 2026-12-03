@@ -29,3 +29,5 @@ jobs:
         run: npm run test:import
       - name: Physical face resolver tests
         run: npm run test:physics-face-resolver
+      - name: Rigid-body simulation integration tests
+        run: npm run test:physics-simulation
