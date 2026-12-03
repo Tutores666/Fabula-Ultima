@@ -30,6 +30,10 @@ export const summarize = (e: RollEntry): string => {
 
 const SIDES = [6, 8, 10, 12];
 const ATTRS = ["dex", "ins", "mig", "wlp"];
+const finiteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+const boundedText = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.length <= max;
 
 /**
  * Strict check for roll data that came from another player's client. Anything
@@ -41,12 +45,12 @@ export const isRollEntry = (v: unknown): v is RollEntry => {
   const pair = (x: unknown, ok: (n: unknown, i: number) => boolean) =>
     Array.isArray(x) && x.length === 2 && x.every(ok);
   return (
-    typeof e.id === "string" &&
-    typeof e.t === "number" &&
-    typeof e.who === "string" &&
-    typeof e.whoId === "string" &&
-    typeof e.char === "string" &&
-    typeof e.label === "string" &&
+    boundedText(e.id, 128) &&
+    finiteNumber(e.t) && e.t >= 0 &&
+    boundedText(e.who, 128) &&
+    boundedText(e.whoId, 128) &&
+    boundedText(e.char, 128) &&
+    boundedText(e.label, 256) &&
     pair(e.a, (a) => ATTRS.includes(a as string)) &&
     pair(e.s, (s) => SIDES.includes(s as number)) &&
     pair(
@@ -57,11 +61,14 @@ export const isRollEntry = (v: unknown): v is RollEntry => {
         d >= 1 &&
         d <= (Array.isArray(e.s) ? Number(e.s[i]) : 0)
     ) &&
-    typeof e.mod === "number" &&
-    typeof e.total === "number" &&
-    typeof e.hr === "number" &&
+    finiteNumber(e.mod) &&
+    finiteNumber(e.total) &&
+    finiteNumber(e.hr) &&
     typeof e.crit === "boolean" &&
     typeof e.fumble === "boolean" &&
+    (e.dl === undefined || finiteNumber(e.dl)) &&
+    (e.ok === undefined || typeof e.ok === "boolean") &&
+    (e.dmg === undefined || finiteNumber(e.dmg)) &&
     (e.rollMode === undefined || e.rollMode === "physics" || e.rollMode === "fallback") &&
     (e.physicsQuaternions === undefined ||
       (Array.isArray(e.physicsQuaternions) &&
