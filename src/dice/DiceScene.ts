@@ -301,10 +301,12 @@ export class DiceScene {
       // Preserve the actual rigid-body height/depth instead of flattening every frame to Z=0.
       d.mesh.position.set(x, y, depth + lift);
 
+      // The shadow stays on the tray plane while the die rises and falls.
       d.shadow.position.set(x + 0.35, y - 0.45, -1.6);
-      const s = d.baseScale * (2.2 + lift * 0.35);
+      const s = d.baseScale * (2.2 + Math.max(0, depth) * 0.18);
       d.shadow.scale.set(s, s, 1);
-      (d.shadow.material as MeshBasicMaterial).opacity = (t < 0.02 ? 0 : 0.55) / (1 + lift * 0.7);
+      (d.shadow.material as MeshBasicMaterial).opacity =
+        (t < 0.02 ? 0 : 0.55) / (1 + Math.max(0, depth) * 0.25);
     }
 
     this.renderer.render(this.scene, this.camera);
