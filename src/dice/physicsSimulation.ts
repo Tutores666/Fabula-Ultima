@@ -116,8 +116,10 @@ export async function simulatePhysicsRoll(
     allowSleep: true,
   });
   world.broadphase = new CANNON.NaiveBroadphase();
-  world.solver.iterations = 12;
-  world.solver.tolerance = 0.001;
+  const solver = new CANNON.GSSolver();
+  solver.iterations = 12;
+  solver.tolerance = 0.001;
+  world.solver = solver;
 
   const dieMaterial = new CANNON.Material("dice");
   const floorMaterial = new CANNON.Material("felt");
