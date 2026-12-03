@@ -60,7 +60,8 @@ function main() {
       entry.s.map((sides, i) => ({
         sides,
         value: entry.d[i],
-        color: ATTR_COLOR[entry.a[i]],\n        finalQuaternion: entry.physicsQuaternions?.[i],
+        color: ATTR_COLOR[entry.a[i]],
+        finalQuaternion: entry.physicsQuaternions?.[i],
       })),
       { reduceMotion, totalMs: ROLL_ANIM_MS }
     );
