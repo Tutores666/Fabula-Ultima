@@ -1,0 +1,31 @@
+name: Physics Dice Branch Checks
+
+on:
+  push:
+    branches:
+      - feature/preserve-core-physics-dice
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript and production build
+        run: npm run build
+      - name: Rules regression tests
+        run: npm run test:rules
+      - name: Import regression tests
+        run: npm run test:import
+      - name: Physical face resolver tests
+        run: npm run test:physics-face-resolver
