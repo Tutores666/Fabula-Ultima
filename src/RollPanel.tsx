@@ -65,14 +65,14 @@ export default function RollPanel({ c, player }: Props) {
         physical.dice[0].value,
         physical.dice[1].value,
       ]);
-    } catch (error) {
+    } catch {
       // Never silently disguise a conventional random roll as a physics roll.
       rollMode = "fallback";
       result = runCheck(input);
-      await OBR.notification.show(
+      OBR.notification.show(
         "เต๋าฟิสิกส์ไม่สามารถหยุดได้ จึงใช้การสุ่มมาตรฐานแทน",
         "WARNING"
-      );
+      ).catch(() => undefined);
     }
 
     const entry = {
