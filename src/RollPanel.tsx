@@ -58,6 +58,8 @@ export default function RollPanel({ c, player }: Props) {
     let rollMode: "physics" | "fallback" = "physics";
     let physicsQuaternions: [number, number, number, number][] | undefined;
     let physicsPositions: [number, number, number][] | undefined;
+    let physicsFrames: import("./dice/physicsSimulation").PhysicsFrame[] | undefined;
+    let physicsDurationMs: number | undefined;
     try {
       const physical = await simulatePhysicsRoll([
         { sides: input.sizes[0], color: ATTR_COLOR[opts.attrs[0]] },
@@ -69,6 +71,8 @@ export default function RollPanel({ c, player }: Props) {
       ]);
       physicsQuaternions = physical.dice.map((die) => die.quaternion);
       physicsPositions = physical.dice.map((die) => die.position);
+      physicsFrames = physical.frames;
+      physicsDurationMs = physical.durationMs;
     } catch {
       // Never silently disguise a conventional random roll as a physics roll.
       rollMode = "fallback";
@@ -89,6 +93,8 @@ export default function RollPanel({ c, player }: Props) {
       rollMode,
       physicsQuaternions,
       physicsPositions,
+      physicsFrames,
+      physicsDurationMs,
     };
     // Everyone (including this client) plays the dice, then the result shows.
     sendRoll(entry).catch(() => undefined);
