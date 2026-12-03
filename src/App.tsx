@@ -6,6 +6,7 @@ import ImportPanel from "./ImportPanel";
 import Sheet from "./Sheet";
 import RollLog from "./RollLog";
 import { useRollLog } from "./useRollLog";
+import { overlayEnabled, setOverlayEnabled } from "./settings";
 
 type View = { mode: "list" } | { mode: "import" } | { mode: "sheet"; id: string };
 
@@ -17,6 +18,7 @@ export default function App() {
   const party = useParty(obrReady);
   const rolls = useRollLog(obrReady && sceneReady, player?.id);
   const [view, setView] = useState<View>({ mode: "list" });
+  const [diceOn, setDiceOn] = useState(overlayEnabled());
 
   // If the open character's token is deleted or detached, fall back to the list.
   useEffect(() => {
@@ -140,6 +142,18 @@ export default function App() {
         <h3>ผลทอยของโต๊ะ</h3>
         <RollLog rolls={rolls} limit={10} />
       </section>
+
+      <label className="check setting">
+        <input
+          type="checkbox"
+          checked={diceOn}
+          onChange={() => {
+            setOverlayEnabled(!diceOn);
+            setDiceOn(!diceOn);
+          }}
+        />
+        <span>แสดงเต๋า 3D บนแผนที่ (เฉพาะเครื่องนี้)</span>
+      </label>
     </main>
   );
 }

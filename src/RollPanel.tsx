@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { ATTR_LABEL, ATTR_ORDER, type AttrKey, type Character, type DieSize } from "./types";
 import { effectiveSizes, runCheck, type CheckResult } from "./rules";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { RollCard } from "./RollLog";
+import { sendRoll } from "./broadcast";
+import { REVEAL_MS } from "./dice/constants";
+import { overlayEnabled } from "./settings";
 import type { PlayerInfo } from "./storage";
 
 interface Props {
@@ -24,6 +27,8 @@ export default function RollPanel({ c, player }: Props) {
   const [useStatus, setUseStatus] = useState(true);
   const [last, setLast] = useState<RollEntry>();
   const [busy, setBusy] = useState(false);
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const sizes: Record<AttrKey, DieSize> = useStatus
     ? effectiveSizes(c.attributes, c.statuses)
@@ -53,14 +58,18 @@ export default function RollPanel({ c, player }: Props) {
       char: c.name,
       label: opts.label,
     });
-    setLast(entry);
+    // Everyone (including this client) plays the dice, then the result shows.
+    sendRoll(entry).catch(() => undefined);
     try {
       await pushRoll(entry);
     } catch {
       await OBR.notification.show("ส่งผลทอยให้คนอื่นไม่สำเร็จ (ผลยังแสดงในหน้านี้)", "WARNING");
-    } finally {
-      setBusy(false);
     }
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      setLast(entry);
+      setBusy(false);
+    }, overlayEnabled() ? REVEAL_MS : 0);
   };
 
   const weapons = c.gear.filter((g) => g.kind === "weapon");

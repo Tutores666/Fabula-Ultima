@@ -162,7 +162,7 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
         <h3>Attributes</h3>
         <div className="attrs">
           {ATTR_ORDER.map((k) => (
-            <div className="attr" key={k}>
+            <div className={`attr ${k}`} key={k}>
               <span className="attr-name">{ATTR_LABEL[k]}</span>
               <span className="attr-die">d{c.attributes[k]}</span>
             </div>
@@ -224,7 +224,7 @@ function ResourceRow(props: {
   };
 
   return (
-    <div className={`resource ${label.toLowerCase()}`}>
+    <div className={`resource ${label.toLowerCase()}${badge === "KO" ? " ko" : badge === "Crisis" ? " crisis" : ""}`}>
       <div className="resource-top">
         <span className="resource-label">{label}</span>
         {badge && <span className="badge">{badge}</span>}

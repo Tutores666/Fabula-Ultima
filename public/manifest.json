@@ -1,12 +1,16 @@
 {
   "name": "Fabula Ultima Sheet (unofficial)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "manifest_version": 1,
+  "description": "Unofficial Fabula Ultima character sheet, Fultimator import and 3D dice rolls.",
+  "author": "Fan project",
+  "icon": "/icon.svg",
+  "background_url": "/background.html",
   "action": {
     "title": "Fabula Ultima",
     "icon": "/icon.svg",
     "popover": "/index.html",
-    "height": 640,
+    "height": 700,
     "width": 440
   }
 }

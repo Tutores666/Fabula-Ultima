@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { ATTR_LABEL, type AttrKey, type DieSize } from "./types";
+import type { AttrKey, DieSize } from "./types";
 import type { CheckResult } from "./rules";
 
 /**
@@ -33,13 +33,6 @@ export interface RollEntry {
   ok?: boolean;
   dmg?: number;
 }
-
-export const isRollEntry = (v: unknown): v is RollEntry =>
-  typeof v === "object" &&
-  v !== null &&
-  typeof (v as RollEntry).id === "string" &&
-  typeof (v as RollEntry).t === "number" &&
-  Array.isArray((v as RollEntry).d);
 
 export const readRolls = (metadata: Record<string, unknown> | undefined): RollEntry[] => {
   const raw = metadata?.[ROLL_KEY];
@@ -76,24 +69,5 @@ export async function pushRoll(entry: RollEntry): Promise<void> {
   });
 }
 
-export const describeDice = (e: RollEntry): string =>
-  `【${ATTR_LABEL[e.a[0]]} + ${ATTR_LABEL[e.a[1]]}】 d${e.s[0]}+d${e.s[1]}: ${e.d[0]} + ${e.d[1]}` +
-  (e.mod ? ` ${e.mod > 0 ? "+" : "−"} ${Math.abs(e.mod)}` : "");
-
-export const outcomeOf = (e: RollEntry): string => {
-  if (e.fumble) return "Fumble";
-  if (e.crit) return "Critical!";
-  if (e.ok === true) return "สำเร็จ";
-  if (e.ok === false) return "ล้มเหลว";
-  return "";
-};
-
-/** One-line summary used for toast notifications. */
-export const summarize = (e: RollEntry): string => {
-  const parts = [`${e.char} · ${e.label}: ${e.total}`, `(${e.d[0]}+${e.d[1]}${e.mod ? (e.mod > 0 ? `+${e.mod}` : e.mod) : ""})`];
-  if (e.dl !== undefined) parts.push(`DL ${e.dl}`);
-  const outcome = outcomeOf(e);
-  if (outcome) parts.push(outcome);
-  if (e.dmg !== undefined) parts.push(`ดาเมจ ${e.dmg}`);
-  return parts.join(" ");
-};
+import { isRollEntry } from "./rollFormat";
+export { describeDice, outcomeOf, summarize, isRollEntry } from "./rollFormat";
