@@ -1,4 +1,4 @@
-import { effectiveSizes, runCheck, secureRng, stepDie, type Rng } from "../src/rules";
+import { effectiveSizes, runCheck, runCheckWithValues, secureRng, stepDie, type Rng } from "../src/rules";
 
 const fail = (msg: string): never => {
   console.error("FAIL:", msg);
@@ -31,6 +31,29 @@ const base = { attrs: ["dex", "mig"] as ["dex", "mig"], sizes: [8, 10] as [8, 10
   eq(r.success, undefined, "no dl -> no success");
   eq(r.dice[0].attr, "dex", "first die attr");
   eq(r.dice[1].sides, 10, "second die sides");
+}
+
+// Physics-resolved values use the exact same rules calculation.
+{
+  const result = runCheckWithValues(
+    { attrs: ["dex", "mig"], sizes: [8, 10], modifier: 2, dl: 12, damageBase: 4 },
+    [6, 8]
+  );
+  eq(result.total, 16, "physical values total");
+  eq(result.hr, 8, "physical values HR");
+  eq(result.success, true, "physical values success");
+  eq(result.damage, 12, "physical values damage");
+  eq(result.dice[0].value, 6, "physical first face");
+  eq(result.dice[1].value, 8, "physical second face");
+}
+{
+  let rejected = false;
+  try {
+    runCheckWithValues({ ...base, modifier: 0 }, [9, 2]);
+  } catch {
+    rejected = true;
+  }
+  eq(rejected, true, "physical result outside die range rejected");
 }
 
 // Critical needs matching dice that are 6 or higher.
