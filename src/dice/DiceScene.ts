@@ -204,7 +204,7 @@ export class DiceScene {
       // Land the chosen face toward the camera, with a random twist around it.
       const align = new Quaternion().setFromUnitVectors(face.normal, new Vector3(0, 0, 1));
       const twist = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), rand(0, Math.PI * 2));
-      const finalQuat = twist.multiply(align);
+      const finalQuat = spec.finalQuaternion\n        ? new Quaternion(...spec.finalQuaternion).normalize()\n        : twist.multiply(align);
 
       const side = Math.random() < 0.5 ? -1 : 1;
       const end = new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
