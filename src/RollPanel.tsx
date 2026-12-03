@@ -56,6 +56,7 @@ export default function RollPanel({ c, player }: Props) {
 
     let result: CheckResult;
     let rollMode: "physics" | "fallback" = "physics";
+    let physicsQuaternions: [number, number, number, number][] | undefined;
     try {
       const physical = await simulatePhysicsRoll([
         { sides: input.sizes[0], color: ATTR_COLOR[opts.attrs[0]] },
