@@ -1,6 +1,25 @@
 # Physics Dice implementation plan
 
-Status: design baseline only. The current 3D dice animation is predetermined and is not a physics simulation.
+Status: physics-roll implementation is present on `feature/preserve-core-physics-dice`; it is not merged to `main`.
+
+## Reference audit (2026-12-03)
+
+- The official Owlbear Rodeo Dice extension uses Three.js and Rapier. Its public implementation runs physics for both the result and animation; its multiplayer approach relies on Rapier determinism so clients can simulate locally from the same initial parameters.
+- The Fabula Ultima branch currently uses `cannon-es` with convex colliders generated from the existing d6/d8/d10/d12 geometry. The initiating client resolves the top face from the settled quaternion, runs the existing Fabula Ultima check rules, and broadcasts the authoritative result plus sampled trajectory frames for other clients to replay.
+- This is a deliberate compatibility-first choice: do not switch to Rapier just to match the reference. Re-evaluate only if measured Cannon stability, fairness, or cross-device behavior fails acceptance tests.
+- The Dice+ store listing is useful as a feature reference for dice customization and roll history, but no public source repository was identified during this audit; do not claim its internal implementation has been inspected.
+
+## Current implementation status
+
+- Real rigid-body simulation with gravity, collision, friction, restitution, angular velocity and sleep detection.
+- Result values are resolved from the settled physical orientation; no target face is selected in advance.
+- The sender broadcasts the resolved RollEntry and physics trajectory; clients replay the same trajectory rather than independently rolling.
+- Persistent player metadata omits transient frame arrays to limit storage size.
+- A visible fallback label and warning are used when physics simulation fails.
+- The overlay camera looks down the Z axis, matching the simulation's Z-up tray. Physical height is preserved during trajectory replay.
+- The roll panel waits for the actual physics duration plus the reveal buffer before showing the final result.
+
+
 
 ## Preserve contract
 
