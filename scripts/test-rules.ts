@@ -1,4 +1,5 @@
 import { effectiveSizes, runCheck, runCheckWithValues, secureRng, stepDie, type Rng } from "../src/rules";
+import { isRollEntry } from "../src/rollFormat";
 
 const fail = (msg: string): never => {
   console.error("FAIL:", msg);
@@ -125,3 +126,29 @@ for (const sides of [6, 8, 10, 12]) {
 }
 
 console.log("OK rules");
+
+
+// Incoming multiplayer payloads must reject non-finite numbers and oversized text.
+{
+  const validRoll = {
+    id: "test-roll",
+    t: 1,
+    who: "Player",
+    whoId: "player-1",
+    char: "Hero",
+    label: "Check",
+    a: ["dex", "ins"],
+    s: [8, 8],
+    d: [4, 5],
+    mod: 0,
+    total: 9,
+    hr: 5,
+    crit: false,
+    fumble: false,
+  };
+  eq(isRollEntry(validRoll), true, "valid multiplayer roll accepted");
+  eq(isRollEntry({ ...validRoll, total: Number.NaN }), false, "NaN total rejected");
+  eq(isRollEntry({ ...validRoll, mod: Number.POSITIVE_INFINITY }), false, "infinite modifier rejected");
+  eq(isRollEntry({ ...validRoll, who: "x".repeat(129) }), false, "oversized player name rejected");
+  eq(isRollEntry({ ...validRoll, physicsDurationMs: Number.NaN }), false, "NaN physics duration rejected");
+}
