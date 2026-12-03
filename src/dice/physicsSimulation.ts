@@ -202,13 +202,26 @@ export async function simulatePhysicsRoll(
     world.step(STEP);
     frameCount++;
     elapsed += STEP * 1000;
+
+    if (frameCount % 4 === 0) {
+      frames.push({
+        dice: bodies.map(({ body }) => ({
+          position: [body.position.x, body.position.y, body.position.z],
+          quaternion: [body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w],
+        })),
+      });
+    }
+
     if (bodies.every(({ body }) => body.sleepState === CANNON.Body.SLEEPING)) {
       settledFrames++;
       if (settledFrames >= 8) break;
     } else {
       settledFrames = 0;
     }
-`
+
+    if (frameCount % 8 === 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   if (!bodies.every(({ body }) => body.sleepState === CANNON.Body.SLEEPING)) {
@@ -217,7 +230,12 @@ export async function simulatePhysicsRoll(
   }
 
   const dice = bodies.map(({ body, spec }): SettledPhysicsDie => {
-    const visualQuaternion = new Quaternion(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w).normalize();
+    const visualQuaternion = new Quaternion(
+      body.quaternion.x,
+      body.quaternion.y,
+      body.quaternion.z,
+      body.quaternion.w
+    ).normalize();
     const resolved = resolveTopFace(spec.sides, visualQuaternion, new Vector3(0, 0, 1));
     return {
       sides: spec.sides,
@@ -234,5 +252,12 @@ export async function simulatePhysicsRoll(
     };
   });
 
-  const finalFrame: PhysicsFrame = {\n    dice: bodies.map(({ body }) => ({\n      position: [body.position.x, body.position.y, body.position.z],\n      quaternion: [body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w],\n    })),\n  };\n  frames.push(finalFrame);\n  for (const body of [...world.bodies]) world.removeBody(body);\n  return { mode: "physics", dice, frames, durationMs: elapsed };
+  frames.push({
+    dice: bodies.map(({ body }) => ({
+      position: [body.position.x, body.position.y, body.position.z],
+      quaternion: [body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w],
+    })),
+  });
+  for (const body of [...world.bodies]) world.removeBody(body);
+  return { mode: "physics", dice, frames, durationMs: elapsed };
 }
