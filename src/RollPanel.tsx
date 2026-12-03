@@ -66,6 +66,7 @@ export default function RollPanel({ c, player }: Props) {
         physical.dice[0].value,
         physical.dice[1].value,
       ]);
+      physicsQuaternions = physical.dice.map((die) => die.quaternion);
     } catch {
       // Never silently disguise a conventional random roll as a physics roll.
       rollMode = "fallback";
@@ -84,6 +85,7 @@ export default function RollPanel({ c, player }: Props) {
         label: opts.label,
       }),
       rollMode,
+      physicsQuaternions,
     };
     // Everyone (including this client) plays the dice, then the result shows.
     sendRoll(entry).catch(() => undefined);
