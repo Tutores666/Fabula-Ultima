@@ -57,3 +57,15 @@ The sender is authoritative for one roll. The event should contain a protocol ve
 - Statistical fairness tests report per-face counts and a goodness-of-fit metric; do not claim fairness from a handful of rolls.
 - TypeScript build passes and manual Owlbear tests cover two clients, reduced motion, WebGL unavailable, and low-performance fallback.
 - No changes are merged to `main` until the acceptance gates pass.
+
+## Test commands
+
+- `npm run test:physics-face-resolver`: verifies every face orientation for d6, d8, d10 and d12.
+- `npm run test:physics-simulation`: performs a live rigid-body integration smoke test, validates settled values/transforms/trajectory bounds, and checks timeout rejection.
+- `npm run analyze:physics-fairness -- 1000`: samples 1,000 four-die batches and reports per-face counts, chi-square statistics, spread, failures, and alignment. Increase the sample size for more useful analysis; this command is intentionally not part of every CI run because it performs many live simulations and takes substantially longer.
+
+The fairness analyzer is diagnostic, not a fairness certificate. Review per-face deviations, edge/corner resting behavior, timeout frequency, and repeat the sample across browsers/devices before tuning mass, collider geometry, friction, or restitution. Do not force or preselect outcomes to make the histogram look uniform.
+
+## Known validation boundary
+
+CI validates compilation, existing rules/import behavior, face resolution, and one live simulation batch. It does not yet certify long-run statistical fairness, cross-browser determinism, Owlbear two-client playback, mobile viewport fit, or audio latency. These require larger samples and manual Owlbear tests.
