@@ -88,6 +88,7 @@ export default function RollPanel({ c, player }: Props) {
       }),
       rollMode,
       physicsQuaternions,
+      physicsPositions,
     };
     // Everyone (including this client) plays the dice, then the result shows.
     sendRoll(entry).catch(() => undefined);
