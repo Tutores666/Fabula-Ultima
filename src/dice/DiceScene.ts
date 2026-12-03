@@ -22,6 +22,7 @@ export interface DieSpec {
   color: string;
   /** Final orientation from the authoritative rigid-body simulation. */
   finalQuaternion?: [number, number, number, number];
+  finalPosition?: [number, number, number];
 }
 
 interface Runtime {
@@ -116,9 +117,9 @@ function shadowTexture(): CanvasTexture {
 }
 
 /**
- * Plays a roll as 3D dice. The outcome is decided before this runs: each die
- * tumbles in from the edge of the screen and always comes to rest with the
- * requested face toward the camera, so every player sees the same result.
+ * Presents the authoritative roll outcome in a synchronized 3D overlay.
+ * Physics-derived final orientations and positions are used when available;
+ * the legacy deterministic animation remains for older/fallback roll entries.
  */
 export class DiceScene {
   private renderer: WebGLRenderer;
@@ -211,7 +212,9 @@ export class DiceScene {
         : twist.multiply(align);
 
       const side = Math.random() < 0.5 ? -1 : 1;
-      const end = new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
+      const end = spec.finalPosition
+        ? new Vector3(spec.finalPosition[0], spec.finalPosition[1], 0)
+        : new Vector3((i - (n - 1) / 2) * spacing + rand(-0.25, 0.25), rand(0.9, 1.5), 0);
       const start = new Vector3(side * (halfW + 4), rand(-halfH * 0.8, halfH * 0.8), 0);
 
       this.dice.push({
