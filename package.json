@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test:import": "tsx scripts/test-import.ts",
     "test:physics-face-resolver": "tsx scripts/test-dice-face-resolver.ts",
+    "test:physics-simulation": "tsx scripts/test-physics-simulation.ts",
     "test:rules": "tsx scripts/test-rules.ts"
   },
   "dependencies": {
