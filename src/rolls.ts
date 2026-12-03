@@ -34,6 +34,8 @@ export interface RollEntry {
   dmg?: number;
   /** Whether the values came from rigid-body physics or the explicit fallback. */
   rollMode?: "physics" | "fallback";
+  /** Final rigid-body orientation, retained for the shared 3D presentation. */
+  physicsQuaternions?: [number, number, number, number][];
 }
 
 export const readRolls = (metadata: Record<string, unknown> | undefined): RollEntry[] => {
