@@ -4,6 +4,8 @@ import { useCharacters, useObrReady, useParty, usePlayer, useSceneReady } from "
 import { canEdit } from "./storage";
 import ImportPanel from "./ImportPanel";
 import Sheet from "./Sheet";
+import RollLog from "./RollLog";
+import { useRollLog } from "./useRollLog";
 
 type View = { mode: "list" } | { mode: "import" } | { mode: "sheet"; id: string };
 
@@ -13,6 +15,7 @@ export default function App() {
   const { player, selection } = usePlayer(obrReady);
   const characters = useCharacters(obrReady && sceneReady);
   const party = useParty(obrReady);
+  const rolls = useRollLog(obrReady && sceneReady, player?.id);
   const [view, setView] = useState<View>({ mode: "list" });
 
   // If the open character's token is deleted or detached, fall back to the list.
@@ -64,7 +67,12 @@ export default function App() {
     if (!token) return null;
     return (
       <main className="app">
-        <Sheet token={token} player={player} onBack={() => setView({ mode: "list" })} />
+        <Sheet
+          token={token}
+          player={player}
+          rolls={rolls}
+          onBack={() => setView({ mode: "list" })}
+        />
       </main>
     );
   }
@@ -126,6 +134,11 @@ export default function App() {
             })}
           </ul>
         )}
+      </section>
+
+      <section className="panel log">
+        <h3>ผลทอยของโต๊ะ</h3>
+        <RollLog rolls={rolls} limit={10} />
       </section>
     </main>
   );

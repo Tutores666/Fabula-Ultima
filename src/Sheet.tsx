@@ -9,6 +9,9 @@ import {
   type GearEntry,
   type StatusKey,
 } from "./types";
+import RollPanel from "./RollPanel";
+import RollLog from "./RollLog";
+import type { RollEntry } from "./rolls";
 import {
   canEdit,
   clamp,
@@ -21,15 +24,16 @@ import {
 interface Props {
   token: CharacterToken;
   player: PlayerInfo;
+  rolls: RollEntry[];
   onBack: () => void;
 }
 
-type Tab = "overview" | "classes" | "gear";
+type Tab = "overview" | "roll" | "classes" | "gear";
 type ResourceKey = "hp" | "mp" | "ip";
 
 const RESOURCE_LABEL: Record<ResourceKey, string> = { hp: "HP", mp: "MP", ip: "IP" };
 
-export default function Sheet({ token, player, onBack }: Props) {
+export default function Sheet({ token, player, rolls, onBack }: Props) {
   const c = token.character;
   const editable = canEdit(c, player);
   const [tab, setTab] = useState<Tab>("overview");
@@ -72,6 +76,7 @@ export default function Sheet({ token, player, onBack }: Props) {
         {(
           [
             ["overview", "ภาพรวม"],
+            ["roll", "ทอย"],
             ["classes", "Class"],
             ["gear", "อุปกรณ์"],
           ] as [Tab, string][]
@@ -89,6 +94,18 @@ export default function Sheet({ token, player, onBack }: Props) {
       </nav>
 
       {tab === "overview" && <Overview c={c} editable={editable} save={save} />}
+      {tab === "roll" &&
+        (editable ? (
+          <div className="stack">
+            <RollPanel c={c} player={player} />
+            <div>
+              <h3>ผลทอยล่าสุดของโต๊ะ</h3>
+              <RollLog rolls={rolls} limit={6} />
+            </div>
+          </div>
+        ) : (
+          <p className="muted">ทอยได้เฉพาะเจ้าของตัวละครหรือ GM</p>
+        ))}
       {tab === "classes" && <Classes c={c} />}
       {tab === "gear" && <Gear c={c} editable={editable} save={save} />}
 
