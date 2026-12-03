@@ -71,6 +71,13 @@ export const isRollEntry = (v: unknown): v is RollEntry => {
           q.length === 4 &&
           q.every((n) => typeof n === "number" && Number.isFinite(n)) &&
           Math.abs(Math.hypot(q[0], q[1], q[2], q[3]) - 1) < 0.02
+        ))) &&
+    (e.physicsPositions === undefined ||
+      (Array.isArray(e.physicsPositions) &&
+        e.physicsPositions.length === 2 &&
+        e.physicsPositions.every((p) =>
+          Array.isArray(p) && p.length === 3 &&
+          p.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 100)
         )))
   );
 };
