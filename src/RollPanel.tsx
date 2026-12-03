@@ -57,6 +57,7 @@ export default function RollPanel({ c, player }: Props) {
     let result: CheckResult;
     let rollMode: "physics" | "fallback" = "physics";
     let physicsQuaternions: [number, number, number, number][] | undefined;
+    let physicsPositions: [number, number, number][] | undefined;
     try {
       const physical = await simulatePhysicsRoll([
         { sides: input.sizes[0], color: ATTR_COLOR[opts.attrs[0]] },
@@ -67,6 +68,7 @@ export default function RollPanel({ c, player }: Props) {
         physical.dice[1].value,
       ]);
       physicsQuaternions = physical.dice.map((die) => die.quaternion);
+      physicsPositions = physical.dice.map((die) => die.position);
     } catch {
       // Never silently disguise a conventional random roll as a physics roll.
       rollMode = "fallback";
