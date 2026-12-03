@@ -17,9 +17,19 @@ export interface SettledPhysicsDie {
   topAlignment: number;
 }
 
+export interface PhysicsDieTransform {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+}
+
+export interface PhysicsFrame {
+  dice: PhysicsDieTransform[];
+}
+
 export interface PhysicsRollResult {
   mode: "physics";
   dice: SettledPhysicsDie[];
+  frames: PhysicsFrame[];
   durationMs: number;
 }
 
@@ -186,6 +196,7 @@ export async function simulatePhysicsRoll(
   let elapsed = 0;
   let settledFrames = 0;
   let frameCount = 0;
+  const frames: PhysicsFrame[] = [];
 
   while (elapsed < timeoutMs) {
     world.step(STEP);
@@ -197,9 +208,7 @@ export async function simulatePhysicsRoll(
     } else {
       settledFrames = 0;
     }
-    if (frameCount % 8 === 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+`
   }
 
   if (!bodies.every(({ body }) => body.sleepState === CANNON.Body.SLEEPING)) {
@@ -225,6 +234,5 @@ export async function simulatePhysicsRoll(
     };
   });
 
-  for (const body of [...world.bodies]) world.removeBody(body);
-  return { mode: "physics", dice, durationMs: performance.now() - started };
+  const finalFrame: PhysicsFrame = {\n    dice: bodies.map(({ body }) => ({\n      position: [body.position.x, body.position.y, body.position.z],\n      quaternion: [body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w],\n    })),\n  };\n  frames.push(finalFrame);\n  for (const body of [...world.bodies]) world.removeBody(body);\n  return { mode: "physics", dice, frames, durationMs: elapsed };
 }
