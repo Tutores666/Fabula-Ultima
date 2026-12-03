@@ -32,6 +32,8 @@ export interface RollEntry {
   dl?: number;
   ok?: boolean;
   dmg?: number;
+  /** Whether the values came from rigid-body physics or the explicit fallback. */
+  rollMode?: "physics" | "fallback";
 }
 
 export const readRolls = (metadata: Record<string, unknown> | undefined): RollEntry[] => {
