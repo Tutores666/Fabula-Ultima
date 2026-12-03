@@ -98,11 +98,25 @@ export function effectiveSizes(
   };
 }
 
-export function runCheck(input: CheckInput, rng: Rng = secureRng): CheckResult {
+/**
+ * Calculate Fabula Ultima check rules from already-resolved die values.
+ * This is shared by physics outcomes and the existing secure RNG roller.
+ */
+export function runCheckWithValues(
+  input: CheckInput,
+  values: [number, number]
+): CheckResult {
   const [a, b] = input.attrs;
   const [sa, sb] = input.sizes;
-  const first: DieResult = { attr: a, sides: sa, value: rng(sa) };
-  const second: DieResult = { attr: b, sides: sb, value: rng(sb) };
+  const [firstValue, secondValue] = values;
+  if (
+    !Number.isInteger(firstValue) || firstValue < 1 || firstValue > sa ||
+    !Number.isInteger(secondValue) || secondValue < 1 || secondValue > sb
+  ) {
+    throw new RangeError("Die result is outside its die's valid range");
+  }
+  const first: DieResult = { attr: a, sides: sa, value: firstValue };
+  const second: DieResult = { attr: b, sides: sb, value: secondValue };
 
   const hr = Math.max(first.value, second.value);
   const critical = first.value === second.value && first.value >= 6;
@@ -125,4 +139,9 @@ export function runCheck(input: CheckInput, rng: Rng = secureRng): CheckResult {
     success,
     damage: input.damageBase !== undefined ? hr + input.damageBase : undefined,
   };
+}
+
+export function runCheck(input: CheckInput, rng: Rng = secureRng): CheckResult {
+  const [sa, sb] = input.sizes;
+  return runCheckWithValues(input, [rng(sa), rng(sb)]);
 }
