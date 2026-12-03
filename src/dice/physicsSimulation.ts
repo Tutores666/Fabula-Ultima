@@ -1,5 +1,5 @@
 import * as CANNON from "cannon-es";
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { Quaternion, Vector3 } from "three";
 import { buildDie, type DieSides } from "./geometry";
 import { resolveTopFace } from "./faceResolver";
 
@@ -30,7 +30,7 @@ export interface PhysicsRollOptions {
 }
 
 const STEP = 1 / 60;
-const FLOOR_Y = -2.5;
+const FLOOR_Z = -2.5;
 const DIE_RADIUS = 1.35;
 const ARENA_HALF_WIDTH = 8;
 const ARENA_HALF_DEPTH = 4.5;
@@ -86,25 +86,6 @@ function makeConvexShape(sides: DieSides, scale: number): CANNON.ConvexPolyhedro
   return new CANNON.ConvexPolyhedron({ vertices, faces });
 }
 
-/**
- * Converts a Cannon (Y-up) rigid-body rotation into this extension's
- * Three.js Z-up presentation space. The same local die geometry is retained.
- */
-function cannonToThreeQuaternion(q: CANNON.Quaternion): Quaternion {
-  const physical = new Matrix4().makeRotationFromQuaternion(
-    new Quaternion(q.x, q.y, q.z, q.w)
-  );
-  const e = physical.elements;
-  const at = (row: number, column: number) => e[column * 4 + row];
-  // Swap world Y and Z on both sides of the rotation matrix.
-  const visual = new Matrix4().set(
-    at(0, 0), at(0, 2), at(0, 1), 0,
-    at(2, 0), at(2, 2), at(2, 1), 0,
-    at(1, 0), at(1, 2), at(1, 1), 0,
-    0, 0, 0, 1
-  );
-  return new Quaternion().setFromRotationMatrix(visual).normalize();
-}
 
 function addStaticBox(
   world: CANNON.World,
@@ -131,7 +112,7 @@ export async function simulatePhysicsRoll(
   }
 
   const world = new CANNON.World({
-    gravity: new CANNON.Vec3(0, -9.82, 0),
+    gravity: new CANNON.Vec3(0, 0, -9.82),
     allowSleep: true,
   });
   world.broadphase = new CANNON.NaiveBroadphase();
@@ -151,14 +132,13 @@ export async function simulatePhysicsRoll(
 
   const floor = new CANNON.Body({ mass: 0, material: floorMaterial });
   floor.addShape(new CANNON.Plane());
-  floor.position.set(0, FLOOR_Y, 0);
-  floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+  floor.position.set(0, 0, FLOOR_Z);
   world.addBody(floor);
 
-  addStaticBox(world, new CANNON.Vec3(-ARENA_HALF_WIDTH, 0, 0), new CANNON.Vec3(0.25, 5, 5));
-  addStaticBox(world, new CANNON.Vec3(ARENA_HALF_WIDTH, 0, 0), new CANNON.Vec3(0.25, 5, 5));
-  addStaticBox(world, new CANNON.Vec3(0, 0, -ARENA_HALF_DEPTH), new CANNON.Vec3(9, 5, 0.25));
-  addStaticBox(world, new CANNON.Vec3(0, 0, ARENA_HALF_DEPTH), new CANNON.Vec3(9, 5, 0.25));
+  addStaticBox(world, new CANNON.Vec3(-ARENA_HALF_WIDTH, 0, 0), new CANNON.Vec3(0.25, ARENA_HALF_DEPTH, 5));
+  addStaticBox(world, new CANNON.Vec3(ARENA_HALF_WIDTH, 0, 0), new CANNON.Vec3(0.25, ARENA_HALF_DEPTH, 5));
+  addStaticBox(world, new CANNON.Vec3(0, -ARENA_HALF_DEPTH, 0), new CANNON.Vec3(ARENA_HALF_WIDTH, 0.25, 5));
+  addStaticBox(world, new CANNON.Vec3(0, ARENA_HALF_DEPTH, 0), new CANNON.Vec3(ARENA_HALF_WIDTH, 0.25, 5));
 
   const bodies = specs.map((spec, index) => {
     const shape = makeConvexShape(spec.sides, DIE_RADIUS);
@@ -175,13 +155,13 @@ export async function simulatePhysicsRoll(
     const spacing = Math.min(3.1, (ARENA_HALF_WIDTH * 1.4) / specs.length);
     body.position.set(
       (index - (specs.length - 1) / 2) * spacing + secureRange(-0.25, 0.25),
-      secureRange(2.5, 4.5),
-      secureRange(-1.8, 1.8)
+      secureRange(-1.8, 1.8),
+      secureRange(2.5, 4.5)
     );
     body.velocity.set(
       secureRange(-2.8, 2.8),
-      secureRange(-0.5, 0.8),
-      secureRange(-2.8, 2.8)
+      secureRange(-2.8, 2.8),
+      secureRange(-0.5, 0.8)
     );
     body.angularVelocity.set(
       secureRange(-13, 13),
@@ -226,13 +206,13 @@ export async function simulatePhysicsRoll(
   }
 
   const dice = bodies.map(({ body, spec }): SettledPhysicsDie => {
-    const visualQuaternion = cannonToThreeQuaternion(body.quaternion);
+    const visualQuaternion = new Quaternion(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w).normalize();
     const resolved = resolveTopFace(spec.sides, visualQuaternion, new Vector3(0, 0, 1));
     return {
       sides: spec.sides,
       value: resolved.value,
       color: spec.color,
-      position: [body.position.x, body.position.z, body.position.y],
+      position: [body.position.x, body.position.y, body.position.z],
       quaternion: [
         visualQuaternion.x,
         visualQuaternion.y,
