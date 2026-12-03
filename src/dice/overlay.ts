@@ -62,6 +62,7 @@ function main() {
         value: entry.d[i],
         color: ATTR_COLOR[entry.a[i]],
         finalQuaternion: entry.physicsQuaternions?.[i],
+        finalPosition: entry.physicsPositions?.[i],
       })),
       { reduceMotion, totalMs: ROLL_ANIM_MS }
     );
