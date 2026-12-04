@@ -693,3 +693,122 @@ details {
     animation: none !important;
   }
 }
+
+/* ---------- status-modified attributes ---------- */
+.attr.up .attr-die {
+  color: #8fe3ff;
+  text-shadow: 0 0 8px rgba(120, 220, 255, 0.8);
+}
+.attr.down .attr-die {
+  color: #ff9aa8;
+  text-shadow: 0 0 8px rgba(255, 120, 140, 0.7);
+}
+.attr .arrow {
+  font-size: 11px;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+.attr-base {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+/* ---------- command menu (skills / spells) ---------- */
+.mini-gauges {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.gem {
+  display: inline-block;
+  font: 700 11px var(--serif);
+  letter-spacing: 0.03em;
+  border-radius: 999px;
+  padding: 1px 10px;
+  border: 1px solid #fff;
+  color: #0a1040;
+  text-shadow: none;
+  background: linear-gradient(180deg, #d6e8ff, #6fb5ff);
+}
+.gem.mp {
+  background: linear-gradient(180deg, #b8f0ff, #35a8ff);
+}
+.gem.ip {
+  background: linear-gradient(180deg, #fff0a8, #ffb92e);
+}
+.gem.free {
+  background: linear-gradient(180deg, #e6e9ff, #9aa6e8);
+}
+.command-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.command {
+  background: linear-gradient(180deg, var(--win-top) 0%, var(--win-mid) 55%, var(--win-bot) 100%);
+  border: 2px solid var(--rim);
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--rim-dark), inset 0 0 12px rgba(125, 155, 255, 0.2);
+  margin: 0 3px;
+}
+.command.off {
+  opacity: 0.6;
+}
+.command-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 0;
+}
+.command-main {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 6px 8px 6px 26px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  min-width: 0;
+}
+.command-main::before {
+  content: "▶";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--gold);
+  opacity: 0;
+}
+.command-main:hover:not(:disabled)::before {
+  opacity: 1;
+}
+.command-main:hover:not(:disabled) .command-name {
+  color: var(--gold);
+}
+.command-name {
+  font-family: var(--serif);
+  font-size: 14px;
+}
+.costs {
+  display: flex;
+  gap: 5px;
+}
+.command-edit {
+  padding: 4px 12px 10px;
+  border-top: 1px solid rgba(238, 241, 255, 0.25);
+}
+.learned {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 6px;
+  border-bottom: 1px dashed rgba(238, 241, 255, 0.2);
+}
+.learned .link {
+  font-size: 18px;
+  padding: 0 8px;
+}

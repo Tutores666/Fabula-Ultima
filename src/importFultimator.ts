@@ -1,4 +1,5 @@
 import {
+  type Ability,
   ATTR_ORDER,
   STATUS_ORDER,
   type AttrKey,
@@ -122,6 +123,33 @@ const readClasses = (list: unknown): ClassEntry[] => {
   return out;
 };
 
+/** Spells listed under each class. Fultimator stores the MP cost as text, e.g. "10" or "10 x T". */
+const readSpells = (list: unknown): Ability[] => {
+  const out: Ability[] = [];
+  for (const cls of arr(list)) {
+    if (!isObj(cls)) continue;
+    for (const raw of arr(cls.spells)) {
+      if (!isObj(raw)) continue;
+      const name = str(raw.name);
+      if (!name) continue;
+      const mp = parseInt(String(raw.mp ?? "").match(/\d+/)?.[0] ?? "0", 10);
+      const note = [str(raw.targetDesc ?? raw.target), str(raw.duration)]
+        .filter(Boolean)
+        .join(" · ")
+        .slice(0, 60);
+      out.push({
+        id: `sp-${out.length}-${name.slice(0, 12)}`,
+        name: name.slice(0, 40),
+        src: "spell",
+        mp: Number.isFinite(mp) ? mp : 0,
+        ip: 0,
+        note: note || undefined,
+      });
+    }
+  }
+  return out.slice(0, 40);
+};
+
 const readBonds = (list: unknown): Bond[] => {
   const out: Bond[] = [];
   for (const raw of arr(list)) {
@@ -213,6 +241,7 @@ export function parseFultimatorCharacter(text: string): ImportResult {
     classes: readClasses(data.classes),
     gear,
     bonds: readBonds(info.bonds),
+    abilities: readSpells(data.classes),
     notes: "",
   };
 

@@ -10,6 +10,8 @@ import {
   type StatusKey,
 } from "./types";
 import RollPanel from "./RollPanel";
+import Abilities from "./Abilities";
+import { effectiveSizes } from "./rules";
 import RollLog from "./RollLog";
 import type { RollEntry } from "./rolls";
 import {
@@ -28,7 +30,7 @@ interface Props {
   onBack: () => void;
 }
 
-type Tab = "overview" | "roll" | "classes" | "gear";
+type Tab = "overview" | "roll" | "skills" | "classes" | "gear";
 type ResourceKey = "hp" | "mp" | "ip";
 
 const RESOURCE_LABEL: Record<ResourceKey, string> = { hp: "HP", mp: "MP", ip: "IP" };
@@ -77,6 +79,7 @@ export default function Sheet({ token, player, rolls, onBack }: Props) {
           [
             ["overview", "ภาพรวม"],
             ["roll", "ทอย"],
+            ["skills", "สกิล"],
             ["classes", "Class"],
             ["gear", "อุปกรณ์"],
           ] as [Tab, string][]
@@ -106,6 +109,7 @@ export default function Sheet({ token, player, rolls, onBack }: Props) {
         ) : (
           <p className="muted">ทอยได้เฉพาะเจ้าของตัวละครหรือ GM</p>
         ))}
+      {tab === "skills" && <Abilities c={c} editable={editable} save={save} />}
       {tab === "classes" && <Classes c={c} />}
       {tab === "gear" && <Gear c={c} editable={editable} save={save} />}
 
@@ -125,6 +129,7 @@ type SaveFn = (mutate: (c: Character) => void) => void;
 function Overview({ c, editable, save }: { c: Character; editable: boolean; save: SaveFn }) {
   const crisis = c.hp.max > 0 && c.hp.current > 0 && c.hp.current <= Math.floor(c.hp.max / 2);
   const down = c.hp.current === 0;
+  const effective = effectiveSizes(c.attributes, c.statuses);
 
   return (
     <div className="stack">
@@ -161,12 +166,21 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
       <div>
         <h3>Attributes</h3>
         <div className="attrs">
-          {ATTR_ORDER.map((k) => (
-            <div className={`attr ${k}`} key={k}>
-              <span className="attr-name">{ATTR_LABEL[k]}</span>
-              <span className="attr-die">d{c.attributes[k]}</span>
-            </div>
-          ))}
+          {ATTR_ORDER.map((k) => {
+            const base = c.attributes[k];
+            const now = effective[k];
+            const trend = now > base ? "up" : now < base ? "down" : "";
+            return (
+              <div className={`attr ${k} ${trend}`.trim()} key={k}>
+                <span className="attr-name">{ATTR_LABEL[k]}</span>
+                <span className="attr-die">
+                  d{now}
+                  {trend && <span className="arrow">{trend === "up" ? "▲" : "▼"}</span>}
+                </span>
+                {trend && <span className="attr-base">ปกติ d{base}</span>}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -184,6 +198,21 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
           ))}
         </div>
       </div>
+
+      {editable && (
+        <button
+          onClick={() => {
+            if (!window.confirm("พักผ่อน: ฟื้น HP/MP เต็ม และล้างสถานะทั้งหมด?")) return;
+            save((n) => {
+              n.hp.current = n.hp.max;
+              n.mp.current = n.mp.max;
+              for (const k of STATUS_ORDER) n.statuses[k] = false;
+            });
+          }}
+        >
+          พักผ่อน (ฟื้น HP/MP · ล้างสถานะ)
+        </button>
+      )}
 
       {c.bonds.length > 0 && (
         <div>

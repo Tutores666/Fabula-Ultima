@@ -80,9 +80,9 @@ interface Attempt {
 }
 
 function attempt(sizes: DieSides[]): Attempt {
-  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, -38) });
-  world.defaultContactMaterial.friction = 0.45;
-  world.defaultContactMaterial.restitution = 0.6;
+  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, -70) });
+  world.defaultContactMaterial.friction = 0.3;
+  world.defaultContactMaterial.restitution = 0.3;
   (world.solver as CANNON.GSSolver).iterations = 14;
 
   const floor = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
@@ -101,17 +101,17 @@ function attempt(sizes: DieSides[]): Attempt {
     body.position.set(
       side * (ARENA_X - 1.6) + between(-0.4, 0.4),
       (i - (sizes.length - 1) / 2) * 2.6 + between(-0.5, 0.5),
-      between(6.5, 8.5)
+      between(3, 4)
     );
     const q = new Quaternion().setFromUnitVectors(
       new Vector3(0, 0, 1),
       new Vector3(between(-1, 1), between(-1, 1), between(-1, 1)).normalize()
     );
     body.quaternion.set(q.x, q.y, q.z, q.w);
-    body.velocity.set(-side * between(13, 22), between(-6, 6), between(-4, 4));
+    body.velocity.set(-side * between(16, 24), between(-6, 6), between(-1.5, 1));
     body.angularVelocity.set(between(-28, 28), between(-28, 28), between(-28, 28));
-    body.linearDamping = 0.08;
-    body.angularDamping = 0.3;
+    body.linearDamping = 0.06;
+    body.angularDamping = 0.25;
     body.material = world.defaultMaterial;
     world.addBody(body);
     return body;

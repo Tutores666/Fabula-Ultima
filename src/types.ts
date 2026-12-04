@@ -61,6 +61,17 @@ export interface SkillEntry {
   max: number;
 }
 
+/** A skill or spell the player can "use": spending MP and/or IP. */
+export interface Ability {
+  id: string;
+  name: string;
+  src: "spell" | "skill" | "custom";
+  mp: number;
+  ip: number;
+  /** Short reminder text (target, duration...). */
+  note?: string;
+}
+
 export interface ClassEntry {
   name: string;
   lvl: number;
@@ -123,6 +134,8 @@ export interface Character {
   classes: ClassEntry[];
   gear: GearEntry[];
   bonds: Bond[];
+  /** Usable skills and spells with their MP / IP costs. Older saves may lack it. */
+  abilities?: Ability[];
   notes: string;
   /** OBR player id of the owner (set at import time). */
   ownerId: string;
