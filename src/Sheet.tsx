@@ -11,6 +11,7 @@ import {
 } from "./types";
 import RollPanel from "./RollPanel";
 import Abilities from "./Abilities";
+import ConfirmButton from "./ConfirmButton";
 import { effectiveSizes } from "./rules";
 import RollLog from "./RollLog";
 import type { RollEntry } from "./rolls";
@@ -49,7 +50,6 @@ export default function Sheet({ token, player, rolls, onBack }: Props) {
 
   const remove = async () => {
     if (!editable) return;
-    if (!window.confirm(`ถอด "${c.name}" ออกจากโทเค็นนี้? (ตัวโทเค็นยังอยู่บนแผนที่)`)) return;
     await detachCharacter(token.id);
     onBack();
   };
@@ -115,9 +115,13 @@ export default function Sheet({ token, player, rolls, onBack }: Props) {
 
       {editable && (
         <footer className="foot">
-          <button className="danger" onClick={remove}>
+          <ConfirmButton
+            className="danger"
+            question={`ถอด "${c.name}" ออกจากโทเค็น? (โทเค็นยังอยู่บนแผนที่)`}
+            onConfirm={remove}
+          >
             ถอดตัวละครออกจากโทเค็น
-          </button>
+          </ConfirmButton>
         </footer>
       )}
     </section>
@@ -200,18 +204,19 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
       </div>
 
       {editable && (
-        <button
-          onClick={() => {
-            if (!window.confirm("พักผ่อน: ฟื้น HP/MP เต็ม และล้างสถานะทั้งหมด?")) return;
+        <ConfirmButton
+          className="rest-btn"
+          question="พักผ่อน: ฟื้น HP/MP เต็มและล้างสถานะทั้งหมด?"
+          onConfirm={() =>
             save((n) => {
               n.hp.current = n.hp.max;
               n.mp.current = n.mp.max;
               for (const k of STATUS_ORDER) n.statuses[k] = false;
-            });
-          }}
+            })
+          }
         >
-          พักผ่อน (ฟื้น HP/MP · ล้างสถานะ)
-        </button>
+          ☾ พักผ่อน <span className="muted small">ฟื้น HP/MP · ล้างสถานะ</span>
+        </ConfirmButton>
       )}
 
       {c.bonds.length > 0 && (

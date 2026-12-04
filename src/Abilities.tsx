@@ -1,12 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import type { Ability, Character } from "./types";
+import { bold, costHint, loadDescriptions } from "./descriptions";
 
 type SaveFn = (mutate: (c: Character) => void) => void;
 
 const MAX_ABILITIES = 40;
 const toCost = (v: string) => Math.min(999, Math.max(0, Math.round(Number(v)) || 0));
 const newId = () => `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+function Desc({ text, loaded }: { text?: string; loaded: boolean }) {
+  if (!text) {
+    return <p className="desc muted small">{loaded ? "ไม่พบคำอธิบายของสกิลนี้" : "กำลังโหลดคำอธิบาย…"}</p>;
+  }
+  return (
+    <p className="desc small">
+      {bold(text).map((p, i) => (p.b ? <strong key={i}>{p.t}</strong> : <span key={i}>{p.t}</span>))}
+    </p>
+  );
+}
 
 export default function Abilities({
   c,
@@ -23,8 +35,30 @@ export default function Abilities({
   const [mp, setMp] = useState("0");
   const [ip, setIp] = useState("0");
 
+  const [open, setOpen] = useState<string | undefined>();
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [loaded, setLoaded] = useState(false);
+
   const taken = new Set(list.map((a) => a.name));
-  const learned = c.classes.flatMap((cls) => cls.skills.map((s) => s.name)).filter((n) => !taken.has(n));
+  const learned = c.classes
+    .flatMap((cls) => cls.skills.map((s) => ({ ...s, cls: cls.name })))
+    .filter((s) => !taken.has(s.name));
+
+  const keyList = [...list.map((a) => a.desc), ...c.classes.flatMap((cls) => cls.skills.map((s) => s.desc))]
+    .filter((k): k is string => !!k)
+    .join("|");
+  useEffect(() => {
+    let off = false;
+    setLoaded(false);
+    loadDescriptions(keyList.split("|")).then((t) => {
+      if (off) return;
+      setTexts(t);
+      setLoaded(true);
+    });
+    return () => {
+      off = true;
+    };
+  }, [keyList]);
 
   const lack = (a: Ability) => {
     if (c.mp.current < a.mp) return `MP ไม่พอ (ต้อง ${a.mp}, มี ${c.mp.current})`;
@@ -93,6 +127,15 @@ export default function Abilities({
                       {a.ip > 0 && <span className="gem ip">IP {a.ip}</span>}
                       {a.mp === 0 && a.ip === 0 && <span className="gem free">ฟรี</span>}
                     </span>
+                    {a.desc && (
+                      <button
+                        className="link"
+                        aria-label="คำอธิบาย"
+                        onClick={() => setOpen(open === a.id ? undefined : a.id)}
+                      >
+                        ⓘ
+                      </button>
+                    )}
                     {editable && (
                       <button
                         className="link"
@@ -103,6 +146,7 @@ export default function Abilities({
                       </button>
                     )}
                   </div>
+                  {open === a.id && a.desc && <Desc text={texts[a.desc]} loaded={loaded} />}
                   {editable && editing === a.id && (
                     <div className="command-edit">
                       <label className="field">
@@ -158,18 +202,39 @@ export default function Abilities({
       {editable && learned.length > 0 && (
         <div>
           <h3>สกิลที่เรียน</h3>
-          <p className="muted small">กด + เพื่อเพิ่มเป็นคำสั่ง แล้วตั้งค่า MP/IP ด้วยปุ่ม ✎</p>
+          <p className="muted small">
+            กด + เพื่อเพิ่มเป็นคำสั่ง (ถ้าคำอธิบายระบุค่า MP/IP จะใส่ให้ ควรตรวจอีกครั้งด้วยปุ่ม ✎)
+          </p>
           <ul className="plain">
-            {learned.map((n) => (
-              <li key={n} className="learned">
-                <span>{n}</span>
-                <button
-                  className="link"
-                  aria-label={`เพิ่ม ${n}`}
-                  onClick={() => add({ name: n, src: "skill", mp: 0, ip: 0 })}
-                >
-                  +
-                </button>
+            {learned.map((s) => (
+              <li key={s.name} className="learned-item">
+                <div className="learned">
+                  <span>
+                    {s.name} <span className="muted small">{s.lvl}/{s.max} · {s.cls}</span>
+                  </span>
+                  <span>
+                    {s.desc && (
+                      <button
+                        className="link"
+                        aria-label={`คำอธิบาย ${s.name}`}
+                        onClick={() => setOpen(open === `s:${s.name}` ? undefined : `s:${s.name}`)}
+                      >
+                        ⓘ
+                      </button>
+                    )}
+                    <button
+                      className="link"
+                      aria-label={`เพิ่ม ${s.name}`}
+                      onClick={() => {
+                        const hint = costHint(s.desc ? texts[s.desc] : undefined);
+                        add({ name: s.name, src: "skill", mp: hint.mp, ip: hint.ip, desc: s.desc });
+                      }}
+                    >
+                      +
+                    </button>
+                  </span>
+                </div>
+                {open === `s:${s.name}` && s.desc && <Desc text={texts[s.desc]} loaded={loaded} />}
               </li>
             ))}
           </ul>

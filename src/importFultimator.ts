@@ -107,6 +107,7 @@ const readClasses = (list: unknown): ClassEntry[] => {
       .filter(isObj)
       .map((s) => ({
         name: str(s.skillName),
+        desc: descKey(s.description),
         lvl: num(s.currentLvl),
         max: num(s.maxLvl, 1),
       }))
@@ -124,6 +125,12 @@ const readClasses = (list: unknown): ClassEntry[] => {
 };
 
 /** Spells listed under each class. Fultimator stores the MP cost as text, e.g. "10" or "10 x T". */
+/** Keys look like "Consume_desc"; anything else is free text and not stored. */
+const descKey = (v: unknown): string | undefined => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return /^[A-Za-z0-9_.-]{1,60}$/.test(s) ? s : undefined;
+};
+
 const readSpells = (list: unknown): Ability[] => {
   const out: Ability[] = [];
   for (const cls of arr(list)) {
@@ -144,6 +151,7 @@ const readSpells = (list: unknown): Ability[] => {
         mp: Number.isFinite(mp) ? mp : 0,
         ip: 0,
         note: note || undefined,
+        desc: descKey(raw.description),
       });
     }
   }

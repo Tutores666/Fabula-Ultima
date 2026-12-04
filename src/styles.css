@@ -812,3 +812,55 @@ details {
   font-size: 18px;
   padding: 0 8px;
 }
+
+/* ---------- inline confirm, rest button, descriptions ---------- */
+.confirm-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin: 0 3px;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #3a2f80, #1b1560);
+  box-shadow: 0 0 0 2px var(--rim-dark), 0 0 14px rgba(255, 216, 107, 0.3);
+  animation: confirm-in 0.12s ease-out;
+}
+.confirm-q {
+  flex: 1 1 200px;
+  color: var(--gold);
+  font-weight: 600;
+}
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+@keyframes confirm-in {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}
+.rest-btn {
+  width: calc(100% - 6px);
+  margin: 0 3px;
+  padding: 9px 12px;
+  font-family: var(--serif);
+  letter-spacing: 0.05em;
+  background: linear-gradient(180deg, #2a6a8a 0%, #17406a 55%, #0e2a52 100%);
+}
+.desc {
+  margin: 0;
+  padding: 6px 12px 10px 26px;
+  color: #dfe5ff;
+  border-top: 1px dashed rgba(238, 241, 255, 0.25);
+  line-height: 1.5;
+}
+.learned-item {
+  border-bottom: 1px dashed rgba(238, 241, 255, 0.2);
+}
+.learned-item .learned {
+  border-bottom: none;
+}

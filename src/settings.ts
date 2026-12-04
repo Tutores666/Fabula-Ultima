@@ -16,3 +16,22 @@ export function setOverlayEnabled(on: boolean): void {
     // Storage can be blocked; the setting just won't persist.
   }
 }
+
+const SOUND_KEY = "fu-dice-sound";
+
+/** Dice sounds are on unless the player turned them off on this device. */
+export function soundEnabled(): boolean {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setSoundEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(SOUND_KEY, on ? "1" : "0");
+  } catch {
+    // Storage unavailable: the setting just does not persist.
+  }
+}

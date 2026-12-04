@@ -1,3 +1,4 @@
+import ConfirmButton from "./ConfirmButton";
 import { useMemo, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { parseFultimatorCharacter, ImportError } from "./importFultimator";
@@ -48,12 +49,6 @@ export default function ImportPanel({
 
   const submit = async () => {
     if (!parsed?.ok || !targetId || existingLocked) return;
-    if (
-      existing &&
-      !window.confirm(`โทเค็นนี้มี "${existing.character.name}" อยู่แล้ว ต้องการแทนที่หรือไม่?`)
-    ) {
-      return;
-    }
     setBusy(true);
     try {
       const owner =
@@ -162,13 +157,24 @@ export default function ImportPanel({
 
       {blocker && <p className="muted">{blocker}</p>}
 
-      <button
-        className="primary"
-        disabled={busy || !parsed?.ok || !targetId || existingLocked}
-        onClick={submit}
-      >
-        {existing ? "แทนที่ตัวละครบนโทเค็นนี้" : "ผูกตัวละครกับโทเค็นที่เลือก"}
-      </button>
+      {existing ? (
+        <ConfirmButton
+          className="primary"
+          disabled={busy || !parsed?.ok || !targetId || existingLocked}
+          question={`โทเค็นนี้มี "${existing.character.name}" อยู่แล้ว แทนที่หรือไม่?`}
+          onConfirm={submit}
+        >
+          แทนที่ตัวละครบนโทเค็นนี้
+        </ConfirmButton>
+      ) : (
+        <button
+          className="primary"
+          disabled={busy || !parsed?.ok || !targetId || existingLocked}
+          onClick={submit}
+        >
+          ผูกตัวละครกับโทเค็นที่เลือก
+        </button>
+      )}
     </section>
   );
 }

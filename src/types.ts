@@ -57,6 +57,8 @@ export interface Resource {
 
 export interface SkillEntry {
   name: string;
+  /** Fultimator description key (the text itself is fetched on demand). */
+  desc?: string;
   lvl: number;
   max: number;
 }
@@ -70,6 +72,8 @@ export interface Ability {
   ip: number;
   /** Short reminder text (target, duration...). */
   note?: string;
+  /** Fultimator description key. */
+  desc?: string;
 }
 
 export interface ClassEntry {

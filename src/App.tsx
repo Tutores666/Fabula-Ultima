@@ -6,7 +6,7 @@ import ImportPanel from "./ImportPanel";
 import Sheet from "./Sheet";
 import RollLog from "./RollLog";
 import { useRollLog } from "./useRollLog";
-import { overlayEnabled, setOverlayEnabled } from "./settings";
+import { overlayEnabled, setOverlayEnabled, setSoundEnabled, soundEnabled } from "./settings";
 
 type View = { mode: "list" } | { mode: "import" } | { mode: "sheet"; id: string };
 
@@ -19,6 +19,7 @@ export default function App() {
   const rolls = useRollLog(obrReady && sceneReady, player?.id);
   const [view, setView] = useState<View>({ mode: "list" });
   const [diceOn, setDiceOn] = useState(overlayEnabled());
+  const [soundOn, setSoundOn] = useState(soundEnabled());
 
   // If the open character's token is deleted or detached, fall back to the list.
   useEffect(() => {
@@ -153,6 +154,17 @@ export default function App() {
           }}
         />
         <span>แสดงเต๋า 3D บนแผนที่ (เฉพาะเครื่องนี้)</span>
+      </label>
+      <label className="check setting">
+        <input
+          type="checkbox"
+          checked={soundOn}
+          onChange={() => {
+            setSoundEnabled(!soundOn);
+            setSoundOn(!soundOn);
+          }}
+        />
+        <span>เสียงเต๋า (เฉพาะเครื่องนี้)</span>
       </label>
     </main>
   );
