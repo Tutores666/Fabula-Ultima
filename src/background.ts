@@ -1,6 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { DICE_CHANNEL, MODAL_ID, OVERLAY_TOTAL_MS } from "./dice/constants";
 import { isRollEntry } from "./rollFormat";
+import { decodeTrack } from "./dice/track";
 import { overlayEnabled } from "./settings";
 
 /**
@@ -13,8 +14,10 @@ let current = 0;
 OBR.onReady(() => {
   OBR.broadcast.onMessage(DICE_CHANNEL, async (event) => {
     if (!overlayEnabled()) return;
-    const entry = (event.data as { entry?: unknown } | undefined)?.entry;
+    const data = event.data as { entry?: unknown; track?: unknown } | undefined;
+    const entry = data?.entry;
     if (!isRollEntry(entry)) return;
+    const track = decodeTrack(data?.track) && typeof data?.track === "string" ? data.track : "";
 
     const mine = ++current;
     try {
@@ -24,7 +27,9 @@ OBR.onReady(() => {
     }
     if (mine !== current) return;
 
-    const url = `${window.location.origin}/dice.html?r=${encodeURIComponent(JSON.stringify(entry))}`;
+    const url = `${window.location.origin}/dice.html?r=${encodeURIComponent(JSON.stringify(entry))}${
+      track ? `&k=${encodeURIComponent(track)}` : ""
+    }`;
     try {
       await OBR.modal.open({
         id: MODAL_ID,

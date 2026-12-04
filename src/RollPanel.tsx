@@ -7,6 +7,8 @@ import { RollCard } from "./RollLog";
 import { sendRoll } from "./broadcast";
 import { REVEAL_MS } from "./dice/constants";
 import { overlayEnabled } from "./settings";
+import { throwDice } from "./dice/physics";
+import { encodeTrack } from "./dice/track";
 import type { PlayerInfo } from "./storage";
 
 interface Props {
@@ -45,13 +47,20 @@ export default function RollPanel({ c, player }: Props) {
   }) => {
     if (busy) return;
     setBusy(true);
-    const result: CheckResult = runCheck({
-      attrs: opts.attrs,
-      sizes: [sizes[opts.attrs[0]], sizes[opts.attrs[1]]],
-      modifier: opts.modifier,
-      dl: dlValue,
-      damageBase: opts.damageBase,
-    });
+    const dieSizes: [DieSize, DieSize] = [sizes[opts.attrs[0]], sizes[opts.attrs[1]]];
+    // The dice are really thrown; the faces they land on are the result.
+    const thrown = throwDice(dieSizes);
+    const queue = [...thrown.values];
+    const result: CheckResult = runCheck(
+      {
+        attrs: opts.attrs,
+        sizes: dieSizes,
+        modifier: opts.modifier,
+        dl: dlValue,
+        damageBase: opts.damageBase,
+      },
+      () => queue.shift() ?? 1
+    );
     const entry = makeEntry(result, {
       who: player.name,
       whoId: player.id,
@@ -59,7 +68,7 @@ export default function RollPanel({ c, player }: Props) {
       label: opts.label,
     });
     // Everyone (including this client) plays the dice, then the result shows.
-    sendRoll(entry).catch(() => undefined);
+    sendRoll(entry, encodeTrack(thrown.track)).catch(() => undefined);
     try {
       await pushRoll(entry);
     } catch {

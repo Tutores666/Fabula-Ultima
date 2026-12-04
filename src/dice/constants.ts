@@ -6,7 +6,7 @@ export const DICE_CHANNEL = "com.fabula-ultima.unofficial/roll";
 export const MODAL_ID = "com.fabula-ultima.unofficial/dice";
 
 /** How long the dice tumble before they settle. */
-export const ROLL_ANIM_MS = 1700;
+export const ROLL_ANIM_MS = 2500;
 /** How long the result banner stays after the dice settle. */
 export const BANNER_MS = 3200;
 export const OVERLAY_TOTAL_MS = ROLL_ANIM_MS + BANNER_MS;

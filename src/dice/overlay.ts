@@ -1,5 +1,6 @@
 import { DiceScene } from "./DiceScene";
 import { ATTR_COLOR, BANNER_MS, ROLL_ANIM_MS } from "./constants";
+import { decodeTrack } from "./track";
 import { describeDice, isRollEntry, outcomeOf } from "../rollFormat";
 import type { RollEntry } from "../rolls";
 import "./overlay.css";
@@ -61,7 +62,11 @@ function main() {
         value: entry.d[i],
         color: ATTR_COLOR[entry.a[i]],
       })),
-      { reduceMotion, totalMs: ROLL_ANIM_MS }
+      {
+        reduceMotion,
+        totalMs: ROLL_ANIM_MS,
+        track: decodeTrack(params.get("k"))?.dice === entry.s.length ? decodeTrack(params.get("k")) : undefined,
+      }
     );
   } catch {
     // WebGL unavailable: the result banner still tells everyone the outcome.
@@ -69,12 +74,12 @@ function main() {
 
   if (freeze !== null) {
     scene?.renderAt(Number(freeze));
-    if (Number(freeze) >= ROLL_ANIM_MS) showBanner(entry);
+    if (Number(freeze) >= (scene?.durationMs ?? ROLL_ANIM_MS)) showBanner(entry);
     return;
   }
 
   scene?.start();
-  window.setTimeout(() => showBanner(entry), reduceMotion ? 150 : ROLL_ANIM_MS);
+  window.setTimeout(() => showBanner(entry), reduceMotion ? 150 : (scene?.durationMs ?? ROLL_ANIM_MS) + 100);
   window.setTimeout(() => document.body.classList.add("leaving"), ROLL_ANIM_MS + BANNER_MS - 450);
 }
 

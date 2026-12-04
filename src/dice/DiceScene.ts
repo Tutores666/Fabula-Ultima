@@ -14,6 +14,8 @@ import {
   WebGLRenderer,
 } from "three";
 import { buildDie, type DieShape, type DieSides, type FaceInfo } from "./geometry";
+import type { Track } from "./track";
+import { ARENA_X, ARENA_Y, DIE_SCALE } from "./arena";
 
 export interface DieSpec {
   sides: DieSides;
@@ -39,6 +41,8 @@ const CAMERA_Z = 16;
 const FOV = 35;
 const DIE_RADIUS = 1.7;
 const TEX_SIZE = 192;
+/** Moves the arena up on screen so the result banner has room below it. */
+const ARENA_SHIFT = 1.1;
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
@@ -132,7 +136,7 @@ export class DiceScene {
   constructor(
     private canvas: HTMLCanvasElement,
     private specs: DieSpec[],
-    private opts: { reduceMotion: boolean; totalMs: number }
+    private opts: { reduceMotion: boolean; totalMs: number; track?: Track }
   ) {
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.renderer.setClearColor(0x000000, 0);
@@ -170,7 +174,7 @@ export class DiceScene {
   private build() {
     const { halfW, halfH } = this.halfExtent();
     const n = this.specs.length;
-    const baseScale = Math.max(0.45, Math.min(1, (halfW * 2) / (n * 4.4)));
+    const baseScale = this.opts.track ? 1 : Math.max(0.45, Math.min(1, (halfW * 2) / (n * 4.4)));
     const spacing = DIE_RADIUS * 2.2 * baseScale;
 
     this.specs.forEach((spec, i) => {
@@ -190,7 +194,7 @@ export class DiceScene {
           })
       );
       const mesh = new Mesh(shape.geometry, materials);
-      const radius = DIE_RADIUS * (spec.sides === 6 ? 1.1 : 1);
+      const radius = this.opts.track ? DIE_SCALE : DIE_RADIUS * (spec.sides === 6 ? 1.1 : 1);
       mesh.scale.setScalar(radius * baseScale);
       this.scene.add(mesh);
 
@@ -237,6 +241,13 @@ export class DiceScene {
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
+    if (this.opts.track) {
+      // Pull the camera back until the whole arena is in view.
+      const t = Math.tan((FOV * Math.PI) / 360);
+      const dist = Math.max((ARENA_Y + 1.5) / t, (ARENA_X + 1.2) / (t * this.camera.aspect));
+      this.camera.position.set(0, -ARENA_SHIFT, dist);
+      this.camera.lookAt(0, -ARENA_SHIFT, 0);
+    }
     this.camera.updateProjectionMatrix();
   }
 
@@ -253,6 +264,7 @@ export class DiceScene {
   /** Draws one frame. Returns true once every die has come to rest. */
   private render(now: number): boolean {
     const elapsed = now - this.startedAt;
+    if (this.opts.track) return this.renderTrack(elapsed);
     let allDone = true;
     const spin = new Quaternion();
 
@@ -279,6 +291,43 @@ export class DiceScene {
 
     this.renderer.render(this.scene, this.camera);
     return allDone;
+  }
+
+  /** Length of the recorded tumble, in ms. */
+  get durationMs(): number {
+    const t = this.opts.track;
+    return t ? ((t.frames - 1) / t.fps) * 1000 : this.opts.totalMs;
+  }
+
+  private renderTrack(elapsed: number): boolean {
+    const t = this.opts.track!;
+    const f = this.opts.reduceMotion ? t.frames - 1 : Math.min(t.frames - 1, Math.max(0, (elapsed / 1000) * t.fps));
+    const i0 = Math.floor(f);
+    const i1 = Math.min(t.frames - 1, i0 + 1);
+    const k = f - i0;
+    const qa = new Quaternion();
+    const qb = new Quaternion();
+    const stride = t.dice * 7;
+
+    this.dice.forEach((d, n) => {
+      const a = i0 * stride + n * 7;
+      const b = i1 * stride + n * 7;
+      const x = t.data[a] + (t.data[b] - t.data[a]) * k;
+      const y = t.data[a + 1] + (t.data[b + 1] - t.data[a + 1]) * k;
+      const z = t.data[a + 2] + (t.data[b + 2] - t.data[a + 2]) * k;
+      qa.set(t.data[a + 3], t.data[a + 4], t.data[a + 5], t.data[a + 6]).normalize();
+      qb.set(t.data[b + 3], t.data[b + 4], t.data[b + 5], t.data[b + 6]).normalize();
+      d.mesh.position.set(x, y, z);
+      d.mesh.quaternion.copy(qa).slerp(qb, k);
+
+      const height = Math.max(0, z - DIE_SCALE * 0.6);
+      d.shadow.position.set(x + 0.25 + height * 0.12, y - 0.25 - height * 0.12, 0.02);
+      const s = DIE_SCALE * (2.3 + height * 0.25);
+      d.shadow.scale.set(s, s, 1);
+      (d.shadow.material as MeshBasicMaterial).opacity = 0.6 / (1 + height * 0.5);
+    });
+    this.renderer.render(this.scene, this.camera);
+    return f >= t.frames - 1;
   }
 
   /** Render a single frame at a given time since the roll began (no animation loop). */
