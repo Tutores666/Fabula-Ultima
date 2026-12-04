@@ -14,7 +14,7 @@ export interface Track {
 
 const POS = 100;
 const QUAT = 30000;
-const MAX_FRAMES = 200;
+const MAX_FRAMES = 240;
 
 export function encodeTrack(t: Track): string {
   const bytes = new Uint8Array(t.data.length * 2);

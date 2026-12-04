@@ -7,7 +7,7 @@ import { ARENA_X, ARENA_Y, DIE_SCALE } from "./arena";
 
 const FPS = 30;
 const STEP = 1 / 60;
-const MAX_SECONDS = 2.3;
+const MAX_SECONDS = 3.2;
 const QUIET_STEPS = 10;
 
 /** Float in [0,1) from crypto randomness. */
@@ -80,9 +80,9 @@ interface Attempt {
 }
 
 function attempt(sizes: DieSides[]): Attempt {
-  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, -55) });
+  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, -38) });
   world.defaultContactMaterial.friction = 0.45;
-  world.defaultContactMaterial.restitution = 0.35;
+  world.defaultContactMaterial.restitution = 0.6;
   (world.solver as CANNON.GSSolver).iterations = 14;
 
   const floor = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
@@ -93,7 +93,7 @@ function attempt(sizes: DieSides[]): Attempt {
   wall(world, -ARENA_X - W, 0, 4, W, ARENA_Y + 4, 6);
   wall(world, 0, ARENA_Y + W, 4, ARENA_X + 4, W, 6);
   wall(world, 0, -ARENA_Y - W, 4, ARENA_X + 4, W, 6);
-  wall(world, 0, 0, 10 + W, ARENA_X + 4, ARENA_Y + 4, W);
+  wall(world, 0, 0, 14 + W, ARENA_X + 4, ARENA_Y + 4, W);
 
   const side = rnd() < 0.5 ? -1 : 1;
   const bodies = sizes.map((sides, i) => {
@@ -101,7 +101,7 @@ function attempt(sizes: DieSides[]): Attempt {
     body.position.set(
       side * (ARENA_X - 1.6) + between(-0.4, 0.4),
       (i - (sizes.length - 1) / 2) * 2.6 + between(-0.5, 0.5),
-      between(4.5, 6.5)
+      between(6.5, 8.5)
     );
     const q = new Quaternion().setFromUnitVectors(
       new Vector3(0, 0, 1),
@@ -110,8 +110,8 @@ function attempt(sizes: DieSides[]): Attempt {
     body.quaternion.set(q.x, q.y, q.z, q.w);
     body.velocity.set(-side * between(13, 22), between(-6, 6), between(-4, 4));
     body.angularVelocity.set(between(-28, 28), between(-28, 28), between(-28, 28));
-    body.linearDamping = 0.12;
-    body.angularDamping = 0.22;
+    body.linearDamping = 0.08;
+    body.angularDamping = 0.3;
     body.material = world.defaultMaterial;
     world.addBody(body);
     return body;

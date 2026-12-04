@@ -245,7 +245,7 @@ export class DiceScene {
       // Pull the camera back until the whole arena is in view.
       const t = Math.tan((FOV * Math.PI) / 360);
       const dist = Math.max((ARENA_Y + 1.5) / t, (ARENA_X + 1.2) / (t * this.camera.aspect));
-      this.camera.position.set(0, -ARENA_SHIFT, dist);
+      this.camera.position.set(0, -ARENA_SHIFT - dist * 0.32, dist);
       this.camera.lookAt(0, -ARENA_SHIFT, 0);
     }
     this.camera.updateProjectionMatrix();
