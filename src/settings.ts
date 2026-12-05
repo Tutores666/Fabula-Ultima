@@ -35,3 +35,22 @@ export function setSoundEnabled(on: boolean): void {
     // Storage unavailable: the setting just does not persist.
   }
 }
+
+const AUTO_KEY = "fu-action-auto";
+
+/** Whether selecting your own character token opens the command window by itself. */
+export function autoMenuEnabled(): boolean {
+  try {
+    return localStorage.getItem(AUTO_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoMenuEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_KEY, on ? "1" : "0");
+  } catch {
+    // Storage unavailable: the setting just does not persist.
+  }
+}

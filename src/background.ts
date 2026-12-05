@@ -3,6 +3,7 @@ import { DICE_CHANNEL, MODAL_ID, OVERLAY_TOTAL_MS } from "./dice/constants";
 import { isRollEntry } from "./rollFormat";
 import { decodeTrack } from "./dice/track";
 import { overlayEnabled } from "./settings";
+import { registerTokenMenu, watchSelection } from "./actionMenu";
 
 /**
  * Hidden page that stays loaded while the extension is enabled in a room.
@@ -12,6 +13,10 @@ import { overlayEnabled } from "./settings";
 let current = 0;
 
 OBR.onReady(() => {
+  // Click your own token: the JRPG command window opens beside it. The context-menu button
+  // "แอ็กชัน" does the same for any character (used by the GM).
+  registerTokenMenu();
+  watchSelection();
   OBR.broadcast.onMessage(DICE_CHANNEL, async (event) => {
     if (!overlayEnabled()) return;
     const data = event.data as { entry?: unknown; track?: unknown } | undefined;

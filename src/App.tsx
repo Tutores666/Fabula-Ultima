@@ -6,7 +6,14 @@ import ImportPanel from "./ImportPanel";
 import Sheet from "./Sheet";
 import RollLog from "./RollLog";
 import { useRollLog } from "./useRollLog";
-import { overlayEnabled, setOverlayEnabled, setSoundEnabled, soundEnabled } from "./settings";
+import {
+  autoMenuEnabled,
+  overlayEnabled,
+  setAutoMenuEnabled,
+  setOverlayEnabled,
+  setSoundEnabled,
+  soundEnabled,
+} from "./settings";
 
 type View = { mode: "list" } | { mode: "import" } | { mode: "sheet"; id: string };
 
@@ -20,6 +27,7 @@ export default function App() {
   const [view, setView] = useState<View>({ mode: "list" });
   const [diceOn, setDiceOn] = useState(overlayEnabled());
   const [soundOn, setSoundOn] = useState(soundEnabled());
+  const [autoOn, setAutoOn] = useState(autoMenuEnabled());
 
   // If the open character's token is deleted or detached, fall back to the list.
   useEffect(() => {
@@ -165,6 +173,17 @@ export default function App() {
           }}
         />
         <span>เสียงเต๋า (เฉพาะเครื่องนี้)</span>
+      </label>
+      <label className="check setting">
+        <input
+          type="checkbox"
+          checked={autoOn}
+          onChange={() => {
+            setAutoMenuEnabled(!autoOn);
+            setAutoOn(!autoOn);
+          }}
+        />
+        <span>เปิดเมนูคำสั่งเองเมื่อกดโทเค็นของตัวเอง (เฉพาะเครื่องนี้)</span>
       </label>
     </main>
   );

@@ -864,3 +864,33 @@ details {
 .learned-item .learned {
   border-bottom: none;
 }
+
+/* ---------- token command window (action.html) ---------- */
+.app.action {
+  min-height: 0;
+  padding: 10px;
+}
+.action-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.action-head strong {
+  font-family: var(--serif);
+  font-size: 17px;
+  color: var(--gold);
+}
+.action-gauges {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.action-gauges .resource {
+  padding: 2px 4px;
+}
+.action .back {
+  margin-top: 8px;
+}
