@@ -1,9 +1,9 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { DICE_CHANNEL } from "./dice/constants";
 import { audioRunning, playRollSounds, prepareAudio, unlockAudio } from "./dice/sound";
-import { decodeTrack } from "./dice/track";
+import { decodeTrack, type Track } from "./dice/track";
 import { overlayEnabled, soundEnabled } from "./settings";
-import { LAST_KEY, OWNER_KEY, readKey, writeKey } from "./soundOwner";
+import { LAST_KEY, OWNER_KEY, SYNC_CHANNEL, readKey, writeKey } from "./soundOwner";
 
 /**
  * Dice sound is played from the pages the player actually clicks in (the sheet
@@ -14,8 +14,8 @@ import { LAST_KEY, OWNER_KEY, readKey, writeKey } from "./soundOwner";
  * While one of these pages can play, it leaves a timestamp in local storage so
  * the overlay stays quiet instead of doubling the sound.
  */
-/** The overlay needs a moment to open after a roll is sent. */
-const OVERLAY_LAG_MS = 350;
+/** If the overlay never reports that it started, play after this long anyway. */
+const FALLBACK_MS = 1200;
 
 const get = readKey;
 const set = writeKey;
@@ -37,17 +37,39 @@ export function startSoundHost(): void {
     if (audioRunning() && soundEnabled()) set(OWNER_KEY, String(Date.now()));
   }, 1000);
 
+  // Rolls waiting for their dice to appear on screen.
+  const waiting = new Map<string, { track: Track; timer: number }>();
+  const play = (id: string) => {
+    const w = waiting.get(id);
+    if (!w) return;
+    window.clearTimeout(w.timer);
+    waiting.delete(id);
+    if (get(LAST_KEY) === id) return; // another open page already played it
+    set(LAST_KEY, id);
+    set(OWNER_KEY, String(Date.now()));
+    playRollSounds(w.track, 0);
+  };
+
+  try {
+    const sync = new BroadcastChannel(SYNC_CHANNEL);
+    sync.onmessage = (e: MessageEvent) => {
+      const id = (e.data as { id?: unknown } | undefined)?.id;
+      if (typeof id === "string") play(id);
+    };
+  } catch {
+    // The fallback timer below handles it.
+  }
+
   OBR.onReady(() => {
     OBR.broadcast.onMessage(DICE_CHANNEL, (event) => {
       if (!soundEnabled() || !overlayEnabled() || !audioRunning()) return;
       const data = event.data as { entry?: { id?: unknown }; track?: unknown } | undefined;
       const track = decodeTrack(data?.track);
       const id = String(data?.entry?.id ?? "");
-      if (!track || !id) return;
-      if (get(LAST_KEY) === id) return; // another open page already played it
-      set(LAST_KEY, id);
-      set(OWNER_KEY, String(Date.now()));
-      playRollSounds(track, OVERLAY_LAG_MS);
+      if (!track?.hits?.length || !id) return;
+      set(OWNER_KEY, String(Date.now())); // keep the overlay quiet while we wait for it
+      const timer = window.setTimeout(() => play(id), FALLBACK_MS);
+      waiting.set(id, { track, timer });
     });
   });
 }

@@ -1,64 +1,7 @@
-import type { Track } from "./track";
-import { DIE_SCALE } from "./arena";
+import type { Hit, Track } from "./track";
 
-export type ImpactKind = "dice" | "table";
-
-export interface Impact {
-  kind: ImpactKind;
-  /** Time since the roll started, in ms. */
-  ms: number;
-  /** 0..1 */
-  strength: number;
-}
-
-const THRESHOLD = 7; // change of speed (units/s) between frames that counts as a knock
-const MIN_GAP_MS = 70;
-
-/**
- * Finds the knocks in a recorded roll: moments when a die suddenly changes
- * velocity, which is when it hits the table, a wall or the other die.
- * (Free fall alone changes speed by about 2.3 per frame, well under the threshold.)
- */
-/** Is another die touching this one at frame f? Then the knock is dice on dice, not dice on table. */
-function nearOther(t: Track, n: number, f: number): boolean {
-  const stride = t.dice * 7;
-  for (let m = 0; m < t.dice; m++) {
-    if (m === n) continue;
-    const a = f * stride + n * 7;
-    const b = f * stride + m * 7;
-    const d = Math.hypot(t.data[a] - t.data[b], t.data[a + 1] - t.data[b + 1], t.data[a + 2] - t.data[b + 2]);
-    if (d < DIE_SCALE * 2.5) return true;
-  }
-  return false;
-}
-
-export function findImpacts(t: Track): Impact[] {
-  const out: Impact[] = [];
-  const stride = t.dice * 7;
-  for (let n = 0; n < t.dice; n++) {
-    let last = -Infinity;
-    const vel = (f: number): [number, number, number] => {
-      const a = (f - 1) * stride + n * 7;
-      const b = f * stride + n * 7;
-      return [
-        (t.data[b] - t.data[a]) * t.fps,
-        (t.data[b + 1] - t.data[a + 1]) * t.fps,
-        (t.data[b + 2] - t.data[a + 2]) * t.fps,
-      ];
-    };
-    for (let f = 2; f < t.frames; f++) {
-      const v0 = vel(f - 1);
-      const v1 = vel(f);
-      const dv = Math.hypot(v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]);
-      const ms = ((f - 0.5) / t.fps) * 1000;
-      if (dv > THRESHOLD && ms - last >= MIN_GAP_MS) {
-        out.push({ kind: nearOther(t, n, f) ? "dice" : "table", ms, strength: Math.min(1, Math.max(0.12, (dv - THRESHOLD) / 30)) });
-        last = ms;
-      }
-    }
-  }
-  return out.sort((a, b) => a.ms - b.ms);
-}
+/** A knock to play (same shape as a recorded physics hit). */
+export type Impact = Hit;
 
 type Weight = "light" | "medium" | "heavy";
 const samples: Record<string, AudioBuffer[]> = {};
@@ -183,7 +126,7 @@ export function playRollSounds(t: Track, delayMs = 0): boolean {
   const ctx = context();
   if (!ctx || ctx.state !== "running") return false;
   const noise = noiseBuffer(ctx);
-  for (const im of findImpacts(t)) {
+  for (const im of t.hits ?? []) {
     if (delayMs + im.ms < 0) continue;
     const when = ctx.currentTime + (delayMs + im.ms) / 1000;
     if (!playSample(ctx, im, when)) knock(ctx, noise, when, im.strength);

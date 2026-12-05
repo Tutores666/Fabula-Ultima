@@ -4,12 +4,24 @@
  * to everyone, so all players watch the very same tumble and end on the same
  * faces. Values are quantised to 16 bits to keep the message small.
  */
+/** A real collision from the physics run: when it happened and how hard. */
+export interface Hit {
+  /** ms since the roll started */
+  ms: number;
+  /** dice on dice, or a die on the table / a wall */
+  kind: "dice" | "table";
+  /** 0..1 */
+  strength: number;
+}
+
 export interface Track {
   dice: number;
   fps: number;
   frames: number;
   /** frames * dice * 7 floats: x y z qx qy qz qw */
   data: Float32Array;
+  /** Collisions recorded by the physics engine (used for sound). */
+  hits?: Hit[];
 }
 
 const POS = 100;
@@ -26,12 +38,16 @@ export function encodeTrack(t: Track): string {
   }
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return `${t.dice}.${t.fps}.${btoa(bin)}`;
+  const hits = (t.hits ?? [])
+    .slice(0, 60)
+    .map((h) => `${Math.round(h.ms)}${h.kind === "dice" ? "d" : "t"}${Math.round(h.strength * 100)}`)
+    .join(",");
+  return `${t.dice}.${t.fps}.${btoa(bin)}${hits ? `.${hits}` : ""}`;
 }
 
 export function decodeTrack(text: unknown): Track | undefined {
   if (typeof text !== "string" || text.length > 60000) return undefined;
-  const [d, f, b64] = text.split(".");
+  const [d, f, b64, hitText] = text.split(".");
   const dice = Number(d);
   const fps = Number(f);
   if (!Number.isInteger(dice) || dice < 1 || dice > 4 || !(fps >= 10 && fps <= 60) || !b64) return undefined;
@@ -47,7 +63,12 @@ export function decodeTrack(text: unknown): Track | undefined {
     for (let i = 0; i < data.length; i++) {
       data[i] = view.getInt16(i * 2, true) / (i % 7 < 3 ? POS : QUAT);
     }
-    return { dice, fps, frames, data };
+    const hits: Hit[] = [];
+    for (const part of (hitText ?? "").split(",")) {
+      const m = part.match(/^(\d{1,5})([dt])(\d{1,3})$/);
+      if (m) hits.push({ ms: Number(m[1]), kind: m[2] === "d" ? "dice" : "table", strength: Math.min(1, Number(m[3]) / 100) });
+    }
+    return { dice, fps, frames, data, hits };
   } catch {
     return undefined;
   }
