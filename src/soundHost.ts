@@ -1,6 +1,6 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { DICE_CHANNEL } from "./dice/constants";
-import { audioRunning, playRollSounds, unlockAudio } from "./dice/sound";
+import { audioRunning, playRollSounds, prepareAudio, unlockAudio } from "./dice/sound";
 import { decodeTrack } from "./dice/track";
 import { overlayEnabled, soundEnabled } from "./settings";
 import { LAST_KEY, OWNER_KEY, readKey, writeKey } from "./soundOwner";
@@ -25,6 +25,7 @@ let started = false;
 export function startSoundHost(): void {
   if (started) return;
   started = true;
+  prepareAudio();
 
   const unlock = () => {
     unlockAudio();

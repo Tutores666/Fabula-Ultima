@@ -1,6 +1,10 @@
 import type { Track } from "./track";
+import { DIE_SCALE } from "./arena";
+
+export type ImpactKind = "dice" | "table";
 
 export interface Impact {
+  kind: ImpactKind;
   /** Time since the roll started, in ms. */
   ms: number;
   /** 0..1 */
@@ -15,6 +19,19 @@ const MIN_GAP_MS = 70;
  * velocity, which is when it hits the table, a wall or the other die.
  * (Free fall alone changes speed by about 2.3 per frame, well under the threshold.)
  */
+/** Is another die touching this one at frame f? Then the knock is dice on dice, not dice on table. */
+function nearOther(t: Track, n: number, f: number): boolean {
+  const stride = t.dice * 7;
+  for (let m = 0; m < t.dice; m++) {
+    if (m === n) continue;
+    const a = f * stride + n * 7;
+    const b = f * stride + m * 7;
+    const d = Math.hypot(t.data[a] - t.data[b], t.data[a + 1] - t.data[b + 1], t.data[a + 2] - t.data[b + 2]);
+    if (d < DIE_SCALE * 2.5) return true;
+  }
+  return false;
+}
+
 export function findImpacts(t: Track): Impact[] {
   const out: Impact[] = [];
   const stride = t.dice * 7;
@@ -35,12 +52,53 @@ export function findImpacts(t: Track): Impact[] {
       const dv = Math.hypot(v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]);
       const ms = ((f - 0.5) / t.fps) * 1000;
       if (dv > THRESHOLD && ms - last >= MIN_GAP_MS) {
-        out.push({ ms, strength: Math.min(1, Math.max(0.12, (dv - THRESHOLD) / 30)) });
+        out.push({ kind: nearOther(t, n, f) ? "dice" : "table", ms, strength: Math.min(1, Math.max(0.12, (dv - THRESHOLD) / 30)) });
         last = ms;
       }
     }
   }
   return out.sort((a, b) => a.ms - b.ms);
+}
+
+type Weight = "light" | "medium" | "heavy";
+const samples: Record<string, AudioBuffer[]> = {};
+const turn: Record<string, number> = {};
+let loading = false;
+
+/** Recorded dice/table sounds from the Owlbear Rodeo dice extension (GPL-3.0, see NOTICE.md). */
+function loadSamples(ctx: AudioContext): void {
+  if (loading) return;
+  loading = true;
+  for (const w of ["light", "medium", "heavy"] as Weight[]) {
+    for (const m of ["dice", "wood"]) {
+      const key = `${w}/${m}`;
+      samples[key] = [];
+      for (let i = 1; i <= 4; i++) {
+        fetch(`${window.location.origin}/sounds/${key}/0${i}.mp3`)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+          .then((data) => ctx.decodeAudioData(data))
+          .then((buf) => samples[key].push(buf))
+          .catch(() => undefined);
+      }
+    }
+  }
+}
+
+function playSample(ctx: AudioContext, im: Impact, when: number): boolean {
+  const weight: Weight = im.strength < 0.3 ? "light" : im.strength < 0.65 ? "medium" : "heavy";
+  const key = `${weight}/${im.kind === "dice" ? "dice" : "wood"}`;
+  const list = samples[key];
+  if (!list || list.length === 0) return false;
+  const i = turn[key] ?? 0;
+  turn[key] = (i + 1) % list.length;
+  const src = ctx.createBufferSource();
+  src.buffer = list[i];
+  src.playbackRate.value = 0.95 + Math.random() * 0.1;
+  const gain = ctx.createGain();
+  gain.gain.value = Math.min(1, 0.35 + im.strength * 0.9);
+  src.connect(gain).connect(ctx.destination);
+  src.start(when);
+  return true;
 }
 
 function knock(ctx: AudioContext, noise: AudioBuffer, when: number, strength: number) {
@@ -85,7 +143,10 @@ function context(): AudioContext | undefined {
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return undefined;
-    shared ??= new Ctx();
+    if (!shared) {
+      shared = new Ctx();
+      loadSamples(shared);
+    }
     return shared;
   } catch {
     return undefined;
@@ -96,6 +157,11 @@ function context(): AudioContext | undefined {
 export function unlockAudio(): void {
   const ctx = context();
   if (ctx && ctx.state !== "running") ctx.resume().catch(() => undefined);
+}
+
+/** Creates the audio context early so the recordings are downloaded and decoded before the first roll. */
+export function prepareAudio(): void {
+  context();
 }
 
 export function audioRunning(): boolean {
@@ -119,7 +185,8 @@ export function playRollSounds(t: Track, delayMs = 0): boolean {
   const noise = noiseBuffer(ctx);
   for (const im of findImpacts(t)) {
     if (delayMs + im.ms < 0) continue;
-    knock(ctx, noise, ctx.currentTime + (delayMs + im.ms) / 1000, im.strength);
+    const when = ctx.currentTime + (delayMs + im.ms) / 1000;
+    if (!playSample(ctx, im, when)) knock(ctx, noise, when, im.strength);
   }
   return true;
 }
@@ -135,8 +202,10 @@ export async function playTestKnocks(): Promise<boolean> {
   }
   if (ctx.state !== "running") return false;
   const noise = noiseBuffer(ctx);
-  [0, 0.16, 0.27, 0.45, 0.52].forEach((d, i) =>
-    knock(ctx, noise, ctx.currentTime + 0.02 + d, [0.9, 0.6, 0.8, 0.4, 0.3][i])
-  );
+  [0, 0.16, 0.27, 0.45, 0.52].forEach((d, i) => {
+    const im: Impact = { kind: i === 2 ? "dice" : "table", ms: 0, strength: [0.9, 0.6, 0.8, 0.4, 0.3][i] };
+    const when = ctx.currentTime + 0.02 + d;
+    if (!playSample(ctx, im, when)) knock(ctx, noise, when, im.strength);
+  });
   return true;
 }

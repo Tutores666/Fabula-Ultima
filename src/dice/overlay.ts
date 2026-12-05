@@ -1,7 +1,7 @@
 import { DiceScene } from "./DiceScene";
 import { ATTR_COLOR, BANNER_MS, ROLL_ANIM_MS } from "./constants";
 import { decodeTrack } from "./track";
-import { playRollSounds, unlockAudio } from "./sound";
+import { playRollSounds, prepareAudio, unlockAudio } from "./sound";
 import { soundHandledElsewhere } from "../soundOwner";
 import { soundEnabled } from "../settings";
 import { describeDice, isRollEntry, outcomeOf } from "../rollFormat";
@@ -85,6 +85,7 @@ function main() {
   const track = decodeTrack(params.get("k"));
   if (track && !reduceMotion && soundEnabled() && !soundHandledElsewhere()) {
     // Best effort: works only if the browser lets this page make sound.
+    prepareAudio();
     unlockAudio();
     const began = performance.now();
     window.setTimeout(() => playRollSounds(track, -(performance.now() - began) + 150), 150);
