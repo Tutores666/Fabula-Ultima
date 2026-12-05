@@ -9,7 +9,7 @@ export interface Hit {
   /** ms since the roll started */
   ms: number;
   /** dice on dice, or a die on the table / a wall */
-  kind: "dice" | "table";
+  kind: "dice" | "floor" | "wall";
   /** 0..1 */
   strength: number;
 }
@@ -40,7 +40,7 @@ export function encodeTrack(t: Track): string {
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   const hits = (t.hits ?? [])
     .slice(0, 60)
-    .map((h) => `${Math.round(h.ms)}${h.kind === "dice" ? "d" : "t"}${Math.round(h.strength * 100)}`)
+    .map((h) => `${Math.round(h.ms)}${h.kind === "dice" ? "d" : h.kind === "wall" ? "w" : "f"}${Math.round(h.strength * 100)}`)
     .join(",");
   return `${t.dice}.${t.fps}.${btoa(bin)}${hits ? `.${hits}` : ""}`;
 }
@@ -65,8 +65,8 @@ export function decodeTrack(text: unknown): Track | undefined {
     }
     const hits: Hit[] = [];
     for (const part of (hitText ?? "").split(",")) {
-      const m = part.match(/^(\d{1,5})([dt])(\d{1,3})$/);
-      if (m) hits.push({ ms: Number(m[1]), kind: m[2] === "d" ? "dice" : "table", strength: Math.min(1, Number(m[3]) / 100) });
+      const m = part.match(/^(\d{1,5})([dfwt])(\d{1,3})$/);
+      if (m) hits.push({ ms: Number(m[1]), kind: m[2] === "d" ? "dice" : m[2] === "w" ? "wall" : "floor", strength: Math.min(1, Number(m[3]) / 100) });
     }
     return { dice, fps, frames, data, hits };
   } catch {

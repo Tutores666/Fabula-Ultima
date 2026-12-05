@@ -118,13 +118,18 @@ function attempt(sizes: DieSides[]): Attempt {
   });
 
   const hits: Hit[] = [];
+  const lastHit = new Map<number, number>();
   let stepNo = 0;
   for (const body of bodies) {
     body.addEventListener("collide", (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
       const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
       if (speed < 3) return;
-      const kind: Hit["kind"] = e.body.type === CANNON.Body.STATIC ? "table" : "dice";
+      const isStatic = e.body.type === CANNON.Body.STATIC;
+      const kind: Hit["kind"] = !isStatic ? "dice" : e.body.shapes[0] instanceof CANNON.Plane ? "floor" : "wall";
       const ms = stepNo * STEP * 1000;
+      const last = lastHit.get(body.id) ?? -1e9;
+      if (ms - last < 180) return; // like the Owlbear dice: one sound per die at a time
+      lastHit.set(body.id, ms);
       const strength = Math.min(1, speed / 20);
       // One physical knock can report several contacts; keep the strongest.
       const near = hits.find((h) => h.kind === kind && Math.abs(h.ms - ms) < 45);

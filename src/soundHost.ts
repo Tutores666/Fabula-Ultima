@@ -20,6 +20,18 @@ const FALLBACK_MS = 1200;
 const get = readKey;
 const set = writeKey;
 
+/** What this page knows about sound, for the status line on the sheet. */
+export const soundStatus = { lastRoll: "ยังไม่มีการทอย", plays: 0 };
+const listeners = new Set<() => void>();
+export function onSoundStatus(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => void listeners.delete(cb);
+}
+const note = (text: string) => {
+  soundStatus.lastRoll = `${new Date().toLocaleTimeString()} ${text}`;
+  listeners.forEach((cb) => cb());
+};
+
 let started = false;
 
 export function startSoundHost(): void {
@@ -47,7 +59,9 @@ export function startSoundHost(): void {
     if (get(LAST_KEY) === id) return; // another open page already played it
     set(LAST_KEY, id);
     set(OWNER_KEY, String(Date.now()));
-    playRollSounds(w.track, 0);
+    const ok = playRollSounds(w.track, 0);
+    if (ok) soundStatus.plays++;
+    note(ok ? `เล่นเสียง ${w.track.hits?.length ?? 0} ครั้ง` : "เล่นไม่ได้: เบราว์เซอร์ยังไม่ให้เสียง");
   };
 
   try {
@@ -62,11 +76,13 @@ export function startSoundHost(): void {
 
   OBR.onReady(() => {
     OBR.broadcast.onMessage(DICE_CHANNEL, (event) => {
-      if (!soundEnabled() || !overlayEnabled() || !audioRunning()) return;
+      if (!soundEnabled()) return note("ข้าม: ปิดเสียงอยู่");
+      if (!overlayEnabled()) return note("ข้าม: ปิดเต๋า 3D อยู่");
+      if (!audioRunning()) return note("ข้าม: ยังไม่ได้คลิกในหน้านี้ (เสียงยังไม่ปลดล็อก)");
       const data = event.data as { entry?: { id?: unknown }; track?: unknown } | undefined;
       const track = decodeTrack(data?.track);
       const id = String(data?.entry?.id ?? "");
-      if (!track?.hits?.length || !id) return;
+      if (!track?.hits?.length || !id) return note("ข้าม: การทอยนี้ไม่มีข้อมูลการชน");
       set(OWNER_KEY, String(Date.now())); // keep the overlay quiet while we wait for it
       const timer = window.setTimeout(() => play(id), FALLBACK_MS);
       waiting.set(id, { track, timer });

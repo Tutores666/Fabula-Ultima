@@ -130,6 +130,8 @@ export default function Sheet({ token, player, rolls, onBack }: Props) {
 
 type SaveFn = (mutate: (c: Character) => void) => void;
 
+const AFFINITY: Record<string, string> = { vu: "อ่อนแอ", rs: "ต้านทาน", im: "อมตะ(ไม่โดน)", ab: "ดูดซับ" };
+
 function Overview({ c, editable, save }: { c: Character; editable: boolean; save: SaveFn }) {
   const crisis = c.hp.max > 0 && c.hp.current > 0 && c.hp.current <= Math.floor(c.hp.max / 2);
   const down = c.hp.current === 0;
@@ -151,6 +153,32 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
         ))}
       </div>
 
+      {c.npc && (
+        <div className="card npc-card">
+          <div className="npc-line">
+            <span className="muted small">
+              {[c.npc.species, c.npc.rank].filter(Boolean).join(" · ")} · Lv {c.level}
+            </span>
+          </div>
+          <div className="npc-stats">
+            <span className="gem free">DEF {c.npc.def}</span>
+            <span className="gem free">MDEF {c.npc.mdef}</span>
+            <span className="gem free">Init {c.npc.init}</span>
+            <span className="gem free">Magic {c.npc.magic}</span>
+          </div>
+          {c.npc.affinities && Object.keys(c.npc.affinities).length > 0 && (
+            <div className="npc-aff">
+              {Object.entries(c.npc.affinities).map(([k, v]) => (
+                <span key={k} className={`tag aff-${v}`}>
+                  {k} {AFFINITY[v] ?? v}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!c.npc && (
       <div className="row two">
         <Counter
           label="Fabula Points"
@@ -166,6 +194,7 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
           onChange={(v) => save((n) => void (n.zenit = Math.max(0, v)))}
         />
       </div>
+      )}
 
       <div>
         <h3>Attributes</h3>

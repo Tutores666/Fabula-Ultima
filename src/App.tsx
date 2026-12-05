@@ -1,4 +1,5 @@
-import { playTestKnocks } from "./dice/sound";
+import { audioState, playTestKnocks } from "./dice/sound";
+import { onSoundStatus, soundStatus } from "./soundHost";
 import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { useCharacters, useObrReady, useParty, usePlayer, useSceneReady } from "./hooks";
@@ -31,6 +32,15 @@ export default function App() {
   const [diceOn, setDiceOn] = useState(overlayEnabled());
   const [soundOn, setSoundOn] = useState(soundEnabled());
   const [soundMsg, setSoundMsg] = useState("");
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const off = onSoundStatus(() => refresh((n) => n + 1));
+    const id = window.setInterval(() => refresh((n) => n + 1), 1000);
+    return () => {
+      off();
+      window.clearInterval(id);
+    };
+  }, []);
   const [autoOn, setAutoOn] = useState(autoMenuEnabled());
   const [barsOn, setBarsOn] = useState(barsEnabled());
 
@@ -93,7 +103,8 @@ export default function App() {
     );
   }
 
-  const sorted = [...characters].sort((a, b) => {
+  const visibleChars = characters.filter((c) => !c.character.npc || player.role === "GM" || c.character.ownerId === player.id);
+  const sorted = [...visibleChars].sort((a, b) => {
     const mineA = a.character.ownerId === player.id ? 0 : 1;
     const mineB = b.character.ownerId === player.id ? 0 : 1;
     return mineA - mineB || a.character.name.localeCompare(b.character.name);
@@ -189,6 +200,10 @@ export default function App() {
         </button>
       </label>
       {soundMsg && <p className="muted small">{soundMsg}</p>}
+      <p className="muted small">
+        สถานะเสียง: {audioState() === "running" ? "พร้อม" : "ยังไม่ปลดล็อก (คลิกในหน้านี้ 1 ครั้ง)"} · ทอยล่าสุด:{" "}
+        {soundStatus.lastRoll}
+      </p>
       <label className="check setting">
         <input
           type="checkbox"

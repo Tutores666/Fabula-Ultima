@@ -1,7 +1,8 @@
 import ConfirmButton from "./ConfirmButton";
 import { useMemo, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
-import { parseFultimatorCharacter, ImportError } from "./importFultimator";
+import { ImportError } from "./importFultimator";
+import { parseFultimatorAny } from "./importNpc";
 import { attachCharacter, canEdit, type CharacterToken, type PlayerInfo } from "./storage";
 import type { Character } from "./types";
 
@@ -30,7 +31,7 @@ export default function ImportPanel({
   const parsed = useMemo(() => {
     if (!text.trim()) return undefined;
     try {
-      return { ok: true as const, ...parseFultimatorCharacter(text) };
+      return { ok: true as const, ...parseFultimatorAny(text) };
     } catch (e) {
       const message = e instanceof ImportError ? e.message : "อ่านไฟล์ไม่สำเร็จ";
       return { ok: false as const, message };
@@ -73,6 +74,7 @@ export default function ImportPanel({
   let blocker = "";
   if (!parsed) blocker = "เลือกไฟล์ JSON จาก Fultimator ก่อน";
   else if (!parsed.ok) blocker = "";
+  else if (parsed.character.npc && player.role !== "GM") blocker = "ไฟล์ศัตรู/NPC นำเข้าได้เฉพาะ GM";
   else if (selection.length === 0) blocker = "คลิกเลือกโทเค็นบนแผนที่ 1 อัน เพื่อผูกตัวละคร";
   else if (selection.length > 1) blocker = "เลือกโทเค็นได้ครั้งละ 1 อันเท่านั้น";
   else if (existingLocked) blocker = "โทเค็นนี้เป็นตัวละครของผู้เล่นคนอื่น";
@@ -160,7 +162,7 @@ export default function ImportPanel({
       {existing ? (
         <ConfirmButton
           className="primary"
-          disabled={busy || !parsed?.ok || !targetId || existingLocked}
+          disabled={busy || !parsed?.ok || !targetId || existingLocked || !!(parsed?.ok && parsed.character.npc && player.role !== "GM")}
           question={`โทเค็นนี้มี "${existing.character.name}" อยู่แล้ว แทนที่หรือไม่?`}
           onConfirm={submit}
         >
@@ -169,7 +171,7 @@ export default function ImportPanel({
       ) : (
         <button
           className="primary"
-          disabled={busy || !parsed?.ok || !targetId || existingLocked}
+          disabled={busy || !parsed?.ok || !targetId || existingLocked || !!(parsed?.ok && parsed.character.npc && player.role !== "GM")}
           onClick={submit}
         >
           ผูกตัวละครกับโทเค็นที่เลือก
