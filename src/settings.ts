@@ -54,3 +54,23 @@ export function setAutoMenuEnabled(on: boolean): void {
     // Storage unavailable: the setting just does not persist.
   }
 }
+
+const BARS_KEY = "fu-token-bars";
+
+/** Whether HP bars and damage numbers are drawn over tokens on this device. */
+export function barsEnabled(): boolean {
+  try {
+    return localStorage.getItem(BARS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setBarsEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(BARS_KEY, on ? "1" : "0");
+    window.dispatchEvent(new StorageEvent("storage", { key: BARS_KEY }));
+  } catch {
+    // Storage unavailable: the setting just does not persist.
+  }
+}

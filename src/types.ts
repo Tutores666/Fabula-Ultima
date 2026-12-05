@@ -67,7 +67,7 @@ export interface SkillEntry {
 export interface Ability {
   id: string;
   name: string;
-  src: "spell" | "skill" | "custom";
+  src: "spell" | "skill" | "custom" | "item";
   mp: number;
   ip: number;
   /** Short reminder text (target, duration...). */

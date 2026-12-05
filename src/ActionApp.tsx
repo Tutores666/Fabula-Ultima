@@ -3,7 +3,7 @@ import OBR from "@owlbear-rodeo/sdk";
 import { ATTR_LABEL, ATTR_ORDER, type Ability, type AttrKey, type Character, type DieSize } from "./types";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter } from "./storage";
-import { effectiveSizes, runCheck, type CheckResult } from "./rules";
+import { effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { sendRoll } from "./broadcast";
 import { throwDice } from "./dice/physics";
@@ -13,7 +13,7 @@ import { overlayEnabled } from "./settings";
 import { RollCard } from "./RollLog";
 import { ACTION_POPOVER_ID } from "./actionMenu";
 
-type Menu = "root" | "attack" | "spell" | "skill" | "check";
+type Menu = "root" | "attack" | "spell" | "skill" | "item" | "check";
 type Cmd = { key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
 
 const itemId = new URLSearchParams(window.location.search).get("item") ?? "";
@@ -41,6 +41,7 @@ const PATHS: Record<string, string> = {
   spell: "M12 2l2.2 6.3L21 9l-5 4.4L17.5 20 12 16.6 6.5 20 8 13.4 3 9l6.8-.7z",
   skill: "M4 20c6-1 10-5 11-10l2 1-1 4 5-2c-2 5-8 8-17 7zM15 4l5 2-3 4z",
   dice: "M12 2l9 5v10l-9 5-9-5V7l9-5zm0 4a1.4 1.4 0 100 2.8A1.4 1.4 0 0012 6zM8 12a1.4 1.4 0 100 2.8A1.4 1.4 0 008 12zm8 0a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8z",
+  bag: "M9 2h6v2h-1v3l4 6a6 6 0 11-12 0l4-6V4H9V2zm1.6 8.2L8.4 13.5h7.2l-2.2-3.3V6h-2.8v4.2z",
   shield: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5l8-3z",
 };
 
@@ -64,9 +65,19 @@ export default function ActionApp() {
   const [mod, setMod] = useState("0");
   const [last, setLast] = useState<RollEntry>();
   const [busy, setBusy] = useState(false);
+  const [claimed, setClaimed] = useState(false);
+  const [target, setTarget] = useState("");
+  const [defText, setDefText] = useState("");
+  const [dmgText, setDmgText] = useState("0");
+  const [appliedId, setAppliedId] = useState("");
+  const damageBase = useRef<number | undefined>();
   const timer = useRef<number>();
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  const lastDmg = last?.dmg;
+  useEffect(() => {
+    if (lastDmg !== undefined) setDmgText(String(lastDmg));
+  }, [lastDmg]);
 
   const c: Character | undefined = token?.character;
   const editable = !!(c && player && canEdit(c, player));
@@ -77,15 +88,10 @@ export default function ActionApp() {
 
   const toInt = (s: string) => (Number.isFinite(Number(s)) ? Math.trunc(Number(s)) : 0);
 
-  const roll = async (label: string, attrs: [AttrKey, AttrKey], modifier: number, damageBase?: number) => {
-    if (busy || !editable) return;
+  // Send a roll to the table, then reveal it in this window once the 3D dice have settled.
+  const publish = async (entry: RollEntry, track?: string) => {
     setBusy(true);
-    const dieSizes: [DieSize, DieSize] = [sizes[attrs[0]], sizes[attrs[1]]];
-    const thrown = throwDice(dieSizes);
-    const queue = [...thrown.values];
-    const result: CheckResult = runCheck({ attrs, sizes: dieSizes, modifier, damageBase }, () => queue.shift() ?? 1);
-    const entry = makeEntry(result, { who: player.name, whoId: player.id, char: c.name, label });
-    sendRoll(entry, encodeTrack(thrown.track)).catch(() => undefined);
+    sendRoll(entry, track).catch(() => undefined);
     try {
       await pushRoll(entry);
     } catch {
@@ -97,6 +103,87 @@ export default function ActionApp() {
       setBusy(false);
     }, overlayEnabled() ? REVEAL_MS : 0);
   };
+
+  const roll = async (label: string, attrs: [AttrKey, AttrKey], modifier: number, base?: number) => {
+    if (busy || !editable) return;
+    const dieSizes: [DieSize, DieSize] = [sizes[attrs[0]], sizes[attrs[1]]];
+    const thrown = throwDice(dieSizes);
+    const queue = [...thrown.values];
+    const result: CheckResult = runCheck(
+      { attrs, sizes: dieSizes, modifier, damageBase: base },
+      () => queue.shift() ?? 1
+    );
+    damageBase.current = base;
+    setClaimed(false);
+    await publish(
+      makeEntry(result, { who: player.name, whoId: player.id, char: c.name, label }),
+      encodeTrack(thrown.track)
+    );
+  };
+
+  const spendFp = () =>
+    updateCharacter(itemId, (n) => void (n.fabulaPoints = Math.max(0, n.fabulaPoints - 1))).catch(() => undefined);
+  const canSpend = editable && !busy && c.fabulaPoints >= 1;
+
+  // Rebuild the result from given dice values (keeps crit/fumble/damage rules in one place).
+  const rebuild = (e: RollEntry, dice: [number, number], mod: number, label: string, dl = e.dl) => {
+    const queue = [...dice];
+    const r = runCheck(
+      { attrs: e.a, sizes: e.s, modifier: mod, dl, damageBase: damageBase.current },
+      () => queue.shift() ?? 1
+    );
+    return makeEntry(r, { who: e.who, whoId: e.whoId, char: e.char, label });
+  };
+  const baseLabel = (l: string) => l.replace(/ \((Trait|Bond[^)]*)\)$/, "");
+
+  // Invoke a Trait (1 FP): reroll one or both dice. The new results replace the old ones.
+  const trait = async (which: 0 | 1 | 2) => {
+    if (!last || !canSpend) return;
+    const dice: [number, number] = [...last.d];
+    if (which !== 1) dice[0] = secureRng(last.s[0]);
+    if (which !== 0) dice[1] = secureRng(last.s[1]);
+    await spendFp();
+    await publish(rebuild(last, dice, last.mod, `${baseLabel(last.label)} (Trait)`));
+  };
+
+  // Invoke a Bond (1 FP): add the bond's strength to the result.
+  const bond = async (name: string, strength: number) => {
+    if (!last || !canSpend) return;
+    await spendFp();
+    await publish(rebuild(last, last.d, last.mod + strength, `${baseLabel(last.label)} (Bond ${name} +${strength})`));
+  };
+
+  // Compare the result with the target's DEF/MDEF (a fumble always misses, a critical always hits).
+  const checkHit = () => {
+    const n = Number(defText);
+    if (!last || defText.trim() === "" || !Number.isFinite(n)) return;
+    setLast({ ...rebuild(last, last.d, last.mod, last.label, Math.trunc(n)), id: last.id, t: last.t });
+  };
+
+  const targets = tokens.filter((t) => t.id !== itemId);
+  const targetTok = targets.find((t) => t.id === target);
+  const mayHurt = !!(targetTok && canEdit(targetTok.character, player));
+  const dmgAmount = Math.max(0, Math.trunc(Number(dmgText)) || 0);
+  const applyDamage = async () => {
+    if (!last || !targetTok || !mayHurt || dmgAmount <= 0 || appliedId === last.id) return;
+    setAppliedId(last.id);
+    await updateCharacter(targetTok.id, (n) => void (n.hp.current = Math.max(0, n.hp.current - dmgAmount))).catch(
+      () => undefined
+    );
+    OBR.notification
+      .show(`${c.name} ทำดาเมจ ${dmgAmount} ใส่ ${targetTok.character.name}`, "DEFAULT")
+      .catch(() => undefined);
+  };
+
+  const claimFumble = () => {
+    if (!editable || claimed) return;
+    setClaimed(true);
+    updateCharacter(itemId, (n) => void (n.fabulaPoints += 1)).catch(() => undefined);
+  };
+
+  // Bond strength = number of emotions in the bond (1-3). Feelings are free text, so count separators.
+  const strengthOf = (feelings: string) =>
+    Math.min(3, Math.max(1, feelings.split(/[,/;·&+]|\s{2,}/).filter((t) => t.trim()).length));
 
   const lack = (a: Ability) =>
     c.mp.current < a.mp ? `MP ไม่พอ (ต้อง ${a.mp})` : c.ip.current < a.ip ? `IP ไม่พอ (ต้อง ${a.ip})` : "";
@@ -123,7 +210,8 @@ export default function ActionApp() {
   const shown = equipped.length > 0 ? equipped : weapons.slice(0, 3);
   const abilities = c.abilities ?? [];
   const spells = abilities.filter((a) => a.src === "spell");
-  const skills = abilities.filter((a) => a.src !== "spell");
+  const skills = abilities.filter((a) => a.src === "skill" || a.src === "custom");
+  const items = abilities.filter((a) => a.src === "item");
 
   const weaponRoll = (w: (typeof shown)[number]) => {
     const attrs: [AttrKey, AttrKey] | undefined = w.att1 && w.att2 ? [w.att1, w.att2] : undefined;
@@ -138,10 +226,11 @@ export default function ActionApp() {
   const go = (m: Menu) => {
     if (m === "spell" && spells.length === 0) return;
     if (m === "skill" && skills.length === 0) return;
+    if (m === "item" && items.length === 0) return;
     setMenu(m);
   };
 
-  // Q / E / X / D shortcuts on the main wheel; Up/Down move the cursor in lists; Esc goes back.
+  // Q / E / X / C / D shortcuts on the main wheel; Up/Down move the cursor in lists; Esc goes back.
   const onKey = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -150,7 +239,8 @@ export default function ActionApp() {
       const k = e.key.toLowerCase();
       if (k === "q") return go("spell");
       if (k === "e") return go("skill");
-      if (k === "x") return go("check");
+      if (k === "x") return go("item");
+      if (k === "c") return go("check");
       if (k === "d") return guard();
       if (k === "a") return attack();
     }
@@ -194,6 +284,9 @@ export default function ActionApp() {
   } else if (menu === "spell") {
     title = "สเปล";
     cmds = abilityCmds(spells);
+  } else if (menu === "item") {
+    title = "ไอเทม";
+    cmds = abilityCmds(items);
   } else if (menu === "skill") {
     title = "สกิล";
     cmds = abilityCmds(skills);
@@ -220,9 +313,9 @@ export default function ActionApp() {
 
       {menu === "root" ? (
         <div className="wheel">
-          <button className="badge x" disabled={off} onClick={() => go("check")}>
-            <span className="orb"><Icon name="dice" /></span>
-            <span className="b-label">เช็ก</span>
+          <button className="badge x" disabled={off || items.length === 0} onClick={() => go("item")}>
+            <span className="orb"><Icon name="bag" /></span>
+            <span className="b-label">ไอเทม {items.length > 0 && <small>{items.length}</small>}</span>
             <kbd>X</kbd>
           </button>
           <button className="attack-bar" disabled={off} onClick={attack} autoFocus>
@@ -240,6 +333,11 @@ export default function ActionApp() {
               <span className="orb"><Icon name="skill" /></span>
               <span className="b-label">สกิล {skills.length > 0 && <small>{skills.length}</small>}</span>
               <kbd>E</kbd>
+            </button>
+            <button className="badge c" disabled={off} onClick={() => go("check")}>
+              <span className="orb"><Icon name="dice" /></span>
+              <span className="b-label">เช็ก</span>
+              <kbd>C</kbd>
             </button>
           </div>
           <button className="defend-bar" disabled={off} onClick={guard}>
@@ -318,6 +416,87 @@ export default function ActionApp() {
         <section className="sub-panel">
           <h3>ผลล่าสุด</h3>
           <RollCard e={last} />
+          {last.dmg !== undefined && (
+            <div className="fp-menu">
+              <span className="small muted">เป้าหมาย</span>
+              <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="เลือกเป้าหมาย">
+                <option value="">— เลือกเป้าหมาย —</option>
+                {targets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.character.name} (HP {t.character.hp.current}/{t.character.hp.max})
+                  </option>
+                ))}
+              </select>
+              <div className="fp-row">
+                <input
+                  className="text-input"
+                  inputMode="numeric"
+                  placeholder="DEF/MDEF"
+                  value={defText}
+                  onChange={(e) => setDefText(e.target.value)}
+                  aria-label="DEF หรือ MDEF ของเป้าหมาย"
+                />
+                <button onClick={checkHit} disabled={defText.trim() === ""}>
+                  ตรวจโดน/พลาด
+                </button>
+              </div>
+              <div className="fp-row">
+                <input
+                  className="text-input"
+                  inputMode="numeric"
+                  value={dmgText}
+                  onChange={(e) => setDmgText(e.target.value)}
+                  aria-label="ดาเมจที่จะหัก"
+                />
+                <button
+                  className="primary"
+                  disabled={!targetTok || !mayHurt || dmgAmount <= 0 || appliedId === last.id}
+                  onClick={applyDamage}
+                >
+                  {appliedId === last.id ? "หักแล้ว" : "หัก HP เป้าหมาย"}
+                </button>
+              </div>
+              {targetTok && !mayHurt && (
+                <span className="small muted">แก้ HP ตัวละครนี้ได้เฉพาะเจ้าของหรือ GM</span>
+              )}
+              <span className="small muted">ดาเมจเริ่มต้น = HR + ดาเมจอาวุธ ปรับเองได้ (ต้านทาน/อ่อนแอ/โบนัสสกิล)</span>
+            </div>
+          )}
+          {editable && (
+            <div className="fp-menu">
+              <span className="small muted">Fabula Points: {c.fabulaPoints} (ใช้ 1 แต้มต่อครั้ง)</span>
+              <div className="fp-row">
+                <button disabled={!canSpend} onClick={() => trait(0)}>
+                  Trait: ทอย d{last.s[0]} ใหม่
+                </button>
+                <button disabled={!canSpend} onClick={() => trait(1)}>
+                  Trait: ทอย d{last.s[1]} ใหม่
+                </button>
+              </div>
+              <button disabled={!canSpend} onClick={() => trait(2)}>
+                Trait: ทอยใหม่ทั้งคู่
+              </button>
+              <div className="fp-row">
+                {c.bonds.length === 0 ? (
+                  <span className="small muted">ไม่มี Bond ในชีท</span>
+                ) : (
+                  c.bonds.map((b) => {
+                    const n = strengthOf(b.feelings);
+                    return (
+                      <button key={b.name} disabled={!canSpend} onClick={() => bond(b.name, n)} title={b.feelings}>
+                        Bond: {b.name} +{n}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              {last.fumble && (
+                <button className="primary" disabled={claimed} onClick={claimFumble}>
+                  {claimed ? "รับ Fabula Point แล้ว" : "รับ 1 Fabula Point (Fumble)"}
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
       <div className="action-tag" aria-hidden>

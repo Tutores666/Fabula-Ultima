@@ -8,6 +8,8 @@ import RollLog from "./RollLog";
 import { useRollLog } from "./useRollLog";
 import {
   autoMenuEnabled,
+  barsEnabled,
+  setBarsEnabled,
   overlayEnabled,
   setAutoMenuEnabled,
   setOverlayEnabled,
@@ -28,6 +30,7 @@ export default function App() {
   const [diceOn, setDiceOn] = useState(overlayEnabled());
   const [soundOn, setSoundOn] = useState(soundEnabled());
   const [autoOn, setAutoOn] = useState(autoMenuEnabled());
+  const [barsOn, setBarsOn] = useState(barsEnabled());
 
   // If the open character's token is deleted or detached, fall back to the list.
   useEffect(() => {
@@ -184,6 +187,17 @@ export default function App() {
           }}
         />
         <span>เปิดเมนูคำสั่งเองเมื่อกดโทเค็นของตัวเอง (เฉพาะเครื่องนี้)</span>
+      </label>
+      <label className="check setting">
+        <input
+          type="checkbox"
+          checked={barsOn}
+          onChange={() => {
+            setBarsEnabled(!barsOn);
+            setBarsOn(!barsOn);
+          }}
+        />
+        <span>แสดงแถบ HP ใต้โทเค็นและตัวเลขดาเมจ (เฉพาะเครื่องนี้)</span>
       </label>
     </main>
   );

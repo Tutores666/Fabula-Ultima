@@ -4,6 +4,7 @@ import { isRollEntry } from "./rollFormat";
 import { decodeTrack } from "./dice/track";
 import { overlayEnabled } from "./settings";
 import { registerTokenMenu, watchSelection } from "./actionMenu";
+import { watchTokenBars } from "./tokenBars";
 
 /**
  * Hidden page that stays loaded while the extension is enabled in a room.
@@ -17,6 +18,7 @@ OBR.onReady(() => {
   // "แอ็กชัน" does the same for any character (used by the GM).
   registerTokenMenu();
   watchSelection();
+  watchTokenBars();
   OBR.broadcast.onMessage(DICE_CHANNEL, async (event) => {
     if (!overlayEnabled()) return;
     const data = event.data as { entry?: unknown; track?: unknown } | undefined;

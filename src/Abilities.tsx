@@ -34,6 +34,7 @@ export default function Abilities({
   const [name, setName] = useState("");
   const [mp, setMp] = useState("0");
   const [ip, setIp] = useState("0");
+  const [isItem, setIsItem] = useState(false);
 
   const [open, setOpen] = useState<string | undefined>();
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -263,12 +264,17 @@ export default function Abilities({
               <input className="text-input" inputMode="numeric" value={ip} onChange={(e) => setIp(e.target.value)} />
             </label>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={isItem} onChange={() => setIsItem(!isItem)} />
+            <span>เป็นไอเทม (แสดงในช่อง Items ของเมนูข้างโทเค็น)</span>
+          </label>
           <button
             className="primary"
             disabled={!name.trim() || list.length >= MAX_ABILITIES}
             onClick={() => {
-              add({ name: name.trim(), src: "custom", mp: toCost(mp), ip: toCost(ip) });
+              add({ name: name.trim(), src: isItem ? "item" : "custom", mp: toCost(mp), ip: toCost(ip) });
               setName("");
+              setIsItem(false);
               setMp("0");
               setIp("0");
             }}
