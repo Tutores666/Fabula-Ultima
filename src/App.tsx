@@ -1,3 +1,4 @@
+import { playTestKnocks } from "./dice/sound";
 import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { useCharacters, useObrReady, useParty, usePlayer, useSceneReady } from "./hooks";
@@ -29,6 +30,7 @@ export default function App() {
   const [view, setView] = useState<View>({ mode: "list" });
   const [diceOn, setDiceOn] = useState(overlayEnabled());
   const [soundOn, setSoundOn] = useState(soundEnabled());
+  const [soundMsg, setSoundMsg] = useState("");
   const [autoOn, setAutoOn] = useState(autoMenuEnabled());
   const [barsOn, setBarsOn] = useState(barsEnabled());
 
@@ -176,7 +178,17 @@ export default function App() {
           }}
         />
         <span>เสียงเต๋า (เฉพาะเครื่องนี้)</span>
+        <button
+          className="link"
+          onClick={async () => {
+            const ok = await playTestKnocks();
+            setSoundMsg(ok ? "ถ้าไม่ได้ยิน ตรวจเสียงเครื่อง/แท็บที่ถูกปิดเสียง" : "เบราว์เซอร์ไม่ให้เล่นเสียง");
+          }}
+        >
+          ทดสอบเสียง
+        </button>
       </label>
+      {soundMsg && <p className="muted small">{soundMsg}</p>}
       <label className="check setting">
         <input
           type="checkbox"

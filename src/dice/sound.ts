@@ -45,7 +45,7 @@ export function findImpacts(t: Track): Impact[] {
 
 function knock(ctx: AudioContext, noise: AudioBuffer, when: number, strength: number) {
   const out = ctx.createGain();
-  out.gain.value = 0.7;
+  out.gain.value = 1;
   out.connect(ctx.destination);
 
   // Sharp "tick" from filtered noise.
@@ -57,7 +57,7 @@ function knock(ctx: AudioContext, noise: AudioBuffer, when: number, strength: nu
   band.Q.value = 1.1;
   const tick = ctx.createGain();
   tick.gain.setValueAtTime(0.0001, when);
-  tick.gain.exponentialRampToValueAtTime(0.9 * strength + 0.05, when + 0.002);
+  tick.gain.exponentialRampToValueAtTime(1.2 * strength + 0.15, when + 0.002);
   tick.gain.exponentialRampToValueAtTime(0.0001, when + 0.07);
   src.connect(band).connect(tick).connect(out);
   src.start(when);
@@ -70,7 +70,7 @@ function knock(ctx: AudioContext, noise: AudioBuffer, when: number, strength: nu
   osc.frequency.exponentialRampToValueAtTime(90, when + 0.06);
   const body = ctx.createGain();
   body.gain.setValueAtTime(0.0001, when);
-  body.gain.exponentialRampToValueAtTime(0.5 * strength + 0.03, when + 0.003);
+  body.gain.exponentialRampToValueAtTime(0.9 * strength + 0.08, when + 0.003);
   body.gain.exponentialRampToValueAtTime(0.0001, when + 0.09);
   osc.connect(body).connect(out);
   osc.start(when);
@@ -79,32 +79,64 @@ function knock(ctx: AudioContext, noise: AudioBuffer, when: number, strength: nu
 
 let shared: AudioContext | undefined;
 
-/**
- * Plays the knocks of a roll. Browsers may refuse to start audio in a page the
- * player has not clicked; in that case this stays silent.
- */
-export function playRollSounds(t: Track): void {
+function context(): AudioContext | undefined {
   try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
+    const Ctx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return undefined;
     shared ??= new Ctx();
-    const ctx = shared;
-    const began = performance.now();
-    const impacts = findImpacts(t);
-    const play = () => {
-      if (ctx.state !== "running") return;
-      const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.1), ctx.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      const late = performance.now() - began;
-      for (const im of impacts) {
-        if (im.ms < late) continue;
-        knock(ctx, noise, ctx.currentTime + (im.ms - late) / 1000, im.strength);
-      }
-    };
-    if (ctx.state === "running") play();
-    else ctx.resume().then(play, () => undefined);
+    return shared;
   } catch {
-    // No audio available.
+    return undefined;
   }
+}
+
+/** Call from a click / key press: browsers only let a page make sound after that. */
+export function unlockAudio(): void {
+  const ctx = context();
+  if (ctx && ctx.state !== "running") ctx.resume().catch(() => undefined);
+}
+
+export function audioRunning(): boolean {
+  return shared?.state === "running";
+}
+
+function noiseBuffer(ctx: AudioContext): AudioBuffer {
+  const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.1), ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  return noise;
+}
+
+/**
+ * Plays the knocks of a roll, `delayMs` after now (to line up with the 3D dice,
+ * which take a moment to appear). Silent if the browser still blocks audio.
+ */
+export function playRollSounds(t: Track, delayMs = 0): boolean {
+  const ctx = context();
+  if (!ctx || ctx.state !== "running") return false;
+  const noise = noiseBuffer(ctx);
+  for (const im of findImpacts(t)) {
+    if (delayMs + im.ms < 0) continue;
+    knock(ctx, noise, ctx.currentTime + (delayMs + im.ms) / 1000, im.strength);
+  }
+  return true;
+}
+
+/** A short sample so players can check their speakers. Returns whether audio is running. */
+export async function playTestKnocks(): Promise<boolean> {
+  const ctx = context();
+  if (!ctx) return false;
+  try {
+    await ctx.resume();
+  } catch {
+    return false;
+  }
+  if (ctx.state !== "running") return false;
+  const noise = noiseBuffer(ctx);
+  [0, 0.16, 0.27, 0.45, 0.52].forEach((d, i) =>
+    knock(ctx, noise, ctx.currentTime + 0.02 + d, [0.9, 0.6, 0.8, 0.4, 0.3][i])
+  );
+  return true;
 }
