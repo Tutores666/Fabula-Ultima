@@ -865,32 +865,231 @@ details {
   border-bottom: none;
 }
 
-/* ---------- token command window (action.html) ---------- */
+/* ---------- token command window (action.html): action-RPG battle menu ---------- */
+html.action-page,
+html.action-page body {
+  background: transparent !important;
+}
 .app.action {
   min-height: 0;
-  padding: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.action .party,
+.action .sub-panel {
+  background: rgba(8, 12, 44, 0.9);
+  border: 1px solid rgba(168, 190, 255, 0.5);
+  border-left: 4px solid #3fd2ff;
+  border-radius: 4px;
+  padding: 8px 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.action .sub-panel {
+  border-left-color: var(--gold);
+}
+.action .hint {
+  background: rgba(8, 12, 44, 0.9);
+  padding: 4px 8px;
+  border-radius: 4px;
 }
 .action-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .action-head strong {
   font-family: var(--serif);
   font-size: 17px;
-  color: var(--gold);
+  color: #fff;
 }
 .action-gauges {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-bottom: 8px;
+  gap: 1px;
 }
 .action-gauges .resource {
-  padding: 2px 4px;
+  padding: 0;
 }
 .action .back {
   margin-top: 8px;
+}
+
+/* the wheel: X badge on top, wide attack bar, Q/E badges, defend bar */
+.wheel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
+}
+.wheel button {
+  border: none;
+  box-shadow: none;
+  background: none;
+  cursor: pointer;
+}
+.wheel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.wheel kbd {
+  font: 700 11px var(--serif);
+  color: #fff;
+  background: rgba(8, 12, 44, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 3px;
+  padding: 0 5px;
+  text-shadow: none;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  padding: 0;
+  position: relative;
+}
+.badge.x {
+  align-self: flex-start;
+  margin-left: 18px;
+}
+.badge-row {
+  display: flex;
+  gap: 16px;
+  margin-left: 4px;
+}
+.orb {
+  width: 50px;
+  height: 50px;
+  padding: 11px;
+  border-radius: 50% 50% 50% 50% / 55% 55% 45% 45%;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(160deg, #3a4fb5, #121a5a);
+  color: #cfe8ff;
+  outline: 2px solid #cfe8ff;
+  outline-offset: -3px;
+}
+.badge:hover:not(:disabled) .orb,
+.badge:focus-visible .orb {
+  background: linear-gradient(160deg, #ffe58a, #c9941a);
+  color: #2b1d00;
+}
+.b-label {
+  font: 700 15px var(--serif);
+  text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+.b-label small {
+  color: var(--gold);
+  font-size: 12px;
+}
+.wheel .badge kbd {
+  position: absolute;
+  left: 0;
+  top: -6px;
+}
+.attack-bar,
+.defend-bar {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+.attack-bar::before,
+.defend-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: skewX(-14deg);
+}
+.attack-bar {
+  padding: 10px 14px 10px 76px;
+  margin: 8px 0;
+  color: #10163c;
+}
+.attack-bar::before {
+  background: linear-gradient(90deg, #ffffff, #dde1ee 55%, #aab3cc);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+.attack-bar:hover:not(:disabled)::before,
+.attack-bar:focus-visible::before {
+  background: linear-gradient(90deg, #fff6cf, #ffd66b 55%, #e0a928);
+}
+.atk-name {
+  font: 700 24px/1 var(--serif);
+  flex: 1;
+  text-shadow: none;
+}
+.attack-bar kbd {
+  color: #10163c;
+  background: rgba(255, 255, 255, 0.7);
+  border-color: #10163c;
+}
+.diamond {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin-top: -23px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #7a4a22, #2b1608);
+  border: 2px solid #e8c36a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.unrot {
+  transform: rotate(-45deg);
+  width: 24px;
+  height: 24px;
+  color: #ffe9b0;
+  display: block;
+}
+.defend-bar {
+  padding: 5px 12px 5px 40px;
+  color: #fff;
+  margin-left: 26px;
+  width: calc(100% - 26px);
+  gap: 8px;
+  font: 700 14px var(--serif);
+}
+.defend-bar::before {
+  background: rgba(8, 12, 44, 0.92);
+  border: 1px solid rgba(168, 190, 255, 0.5);
+}
+.defend-bar:hover:not(:disabled)::before,
+.defend-bar:focus-visible::before {
+  background: rgba(36, 52, 130, 0.95);
+}
+.defend-bar span:nth-child(2) {
+  flex: 1;
+}
+.d-icon {
+  position: absolute;
+  left: 16px;
+  width: 18px;
+  height: 18px;
+  color: #cfe8ff;
+}
+.action-tag {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 26px 2px 10px;
+  background: repeating-linear-gradient(-45deg, #f4cf5d 0 8px, #1a1a1a 8px 16px);
+  transform: skewX(-14deg);
+}
+.action-tag span {
+  display: inline-block;
+  background: rgba(8, 12, 44, 0.92);
+  color: var(--gold);
+  font: 700 12px var(--serif);
+  letter-spacing: 0.2em;
+  padding: 0 8px;
 }

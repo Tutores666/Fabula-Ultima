@@ -13,8 +13,9 @@ export async function openActionMenu(itemId: string): Promise<void> {
     id: ACTION_POPOVER_ID,
     url: `${window.location.origin}/action.html?item=${encodeURIComponent(itemId)}`,
     anchorElementId: itemId,
-    width: 300,
-    height: 430,
+    width: 340,
+    height: 540,
+    hidePaper: true,
     anchorOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
     transformOrigin: { horizontal: "LEFT", vertical: "CENTER" },
   });

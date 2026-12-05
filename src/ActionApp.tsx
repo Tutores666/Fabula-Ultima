@@ -13,7 +13,7 @@ import { overlayEnabled } from "./settings";
 import { RollCard } from "./RollLog";
 import { ACTION_POPOVER_ID } from "./actionMenu";
 
-type Menu = "root" | "attack" | "skill" | "check";
+type Menu = "root" | "attack" | "spell" | "skill" | "check";
 type Cmd = { key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
 
 const itemId = new URLSearchParams(window.location.search).get("item") ?? "";
@@ -36,6 +36,22 @@ function Gauge({ kind, label, cur, max }: { kind: "hp" | "mp" | "ip"; label: str
   );
 }
 
+const PATHS: Record<string, string> = {
+  sword: "M19 3l2 2-9.5 9.5-2-2L19 3zM8 13l3 3-3.5 3.5L6 21l-1-1 1.5-1.5L5 17z",
+  spell: "M12 2l2.2 6.3L21 9l-5 4.4L17.5 20 12 16.6 6.5 20 8 13.4 3 9l6.8-.7z",
+  skill: "M4 20c6-1 10-5 11-10l2 1-1 4 5-2c-2 5-8 8-17 7zM15 4l5 2-3 4z",
+  dice: "M12 2l9 5v10l-9 5-9-5V7l9-5zm0 4a1.4 1.4 0 100 2.8A1.4 1.4 0 0012 6zM8 12a1.4 1.4 0 100 2.8A1.4 1.4 0 008 12zm8 0a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8z",
+  shield: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5l8-3z",
+};
+
+function Icon({ name }: { name: keyof typeof PATHS }) {
+  return (
+    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden fill="currentColor" fillRule="evenodd">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
 export default function ActionApp() {
   const ready = useObrReady();
   const sceneReady = useSceneReady(ready);
@@ -51,18 +67,6 @@ export default function ActionApp() {
   const timer = useRef<number>();
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  // Up/Down move the cursor between commands, Esc goes back (or closes).
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") return menu === "root" ? void close() : setMenu("root");
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const btns = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
-    if (btns.length === 0) return;
-    e.preventDefault();
-    const at = btns.indexOf(document.activeElement as HTMLButtonElement);
-    const next = e.key === "ArrowDown" ? (at + 1) % btns.length : (at - 1 + btns.length) % btns.length;
-    btns[next]?.focus();
-  };
 
   const c: Character | undefined = token?.character;
   const editable = !!(c && player && canEdit(c, player));
@@ -108,33 +112,59 @@ export default function ActionApp() {
     close();
   };
 
+  const guard = () => {
+    if (!editable) return;
+    OBR.notification.show(`${c.name} ตั้งท่า Guard`, "DEFAULT").catch(() => undefined);
+    close();
+  };
+
   const weapons = c.gear.filter((g) => g.kind === "weapon");
   const equipped = weapons.filter((w) => w.equipped);
   const shown = equipped.length > 0 ? equipped : weapons.slice(0, 3);
+  const abilities = c.abilities ?? [];
+  const spells = abilities.filter((a) => a.src === "spell");
+  const skills = abilities.filter((a) => a.src !== "spell");
 
-  let title = "คำสั่ง";
-  let cmds: Cmd[] = [];
-  if (menu === "root") {
-    cmds = [
-      { key: "attack", label: "โจมตี", sub: `${shown.length} อาวุธ`, run: () => setMenu("attack") },
-      { key: "skill", label: "สกิล / สเปล", sub: `${(c.abilities ?? []).length} รายการ`, run: () => setMenu("skill") },
-      { key: "check", label: "เช็ก", sub: "เลือก attribute", run: () => setMenu("check") },
-    ];
-  } else if (menu === "attack") {
-    title = "โจมตี";
-    cmds = shown.map((w) => {
-      const attrs: [AttrKey, AttrKey] | undefined = w.att1 && w.att2 ? [w.att1, w.att2] : undefined;
-      return {
-        key: w.name,
-        label: w.name,
-        sub: attrs ? `${ATTR_LABEL[attrs[0]]}+${ATTR_LABEL[attrs[1]]} · HR+${w.damage ?? 0}` : "ไม่มีข้อมูล attribute",
-        off: attrs ? "" : "x",
-        run: () => attrs && roll(`โจมตี: ${w.name}`, attrs, w.prec ?? 0, w.damage ?? 0),
-      };
-    });
-  } else if (menu === "skill") {
-    title = "สกิล / สเปล";
-    cmds = (c.abilities ?? []).map((a) => ({
+  const weaponRoll = (w: (typeof shown)[number]) => {
+    const attrs: [AttrKey, AttrKey] | undefined = w.att1 && w.att2 ? [w.att1, w.att2] : undefined;
+    if (attrs) roll(`โจมตี: ${w.name}`, attrs, w.prec ?? 0, w.damage ?? 0);
+  };
+  const attack = () => {
+    const only = shown[0];
+    if (shown.length === 1 && only && only.att1 && only.att2) weaponRoll(only);
+    else setMenu("attack");
+  };
+
+  const go = (m: Menu) => {
+    if (m === "spell" && spells.length === 0) return;
+    if (m === "skill" && skills.length === 0) return;
+    setMenu(m);
+  };
+
+  // Q / E / X / D shortcuts on the main wheel; Up/Down move the cursor in lists; Esc goes back.
+  const onKey = (e: React.KeyboardEvent) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.key === "Escape") return menu === "root" ? void close() : setMenu("root");
+    if (menu === "root") {
+      const k = e.key.toLowerCase();
+      if (k === "q") return go("spell");
+      if (k === "e") return go("skill");
+      if (k === "x") return go("check");
+      if (k === "d") return guard();
+      if (k === "a") return attack();
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const btns = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    if (btns.length === 0) return;
+    e.preventDefault();
+    const at = btns.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "ArrowDown" ? (at + 1) % btns.length : (at - 1 + btns.length) % btns.length;
+    btns[next]?.focus();
+  };
+
+  const abilityCmds = (src: Ability[]): Cmd[] =>
+    src.map((a) => ({
       key: a.id,
       label: a.name,
       sub: a.note,
@@ -146,96 +176,153 @@ export default function ActionApp() {
       ],
       run: () => useAbility(a),
     }));
-  } else {
+
+  let title = "";
+  let cmds: Cmd[] = [];
+  if (menu === "attack") {
+    title = "โจมตี";
+    cmds = shown.map((w) => {
+      const ok = !!(w.att1 && w.att2);
+      return {
+        key: w.name,
+        label: w.name,
+        sub: ok ? `${ATTR_LABEL[w.att1!]}+${ATTR_LABEL[w.att2!]} · HR+${w.damage ?? 0}` : "ไม่มีข้อมูล attribute",
+        off: ok ? "" : "x",
+        run: () => weaponRoll(w),
+      };
+    });
+  } else if (menu === "spell") {
+    title = "สเปล";
+    cmds = abilityCmds(spells);
+  } else if (menu === "skill") {
+    title = "สกิล";
+    cmds = abilityCmds(skills);
+  } else if (menu === "check") {
     title = "เช็ก";
   }
+  const off = busy || !editable;
 
   return (
     <main className="app action" onKeyDown={onKey}>
-      <header className="action-head">
-        <strong>{c.name}</strong>
-        <span className="muted small">Lv {c.level} · FP {c.fabulaPoints}</span>
-      </header>
-      <div className="action-gauges">
-        <Gauge kind="hp" label="HP" cur={c.hp.current} max={c.hp.max} />
-        <Gauge kind="mp" label="MP" cur={c.mp.current} max={c.mp.max} />
-        <Gauge kind="ip" label="IP" cur={c.ip.current} max={c.ip.max} />
-      </div>
+      <section className="party">
+        <div className="action-head">
+          <strong>{c.name}</strong>
+          <span className="small">Lv {c.level} · FP {c.fabulaPoints}</span>
+        </div>
+        <div className="action-gauges">
+          <Gauge kind="hp" label="HP" cur={c.hp.current} max={c.hp.max} />
+          <Gauge kind="mp" label="MP" cur={c.mp.current} max={c.mp.max} />
+          <Gauge kind="ip" label="IP" cur={c.ip.current} max={c.ip.max} />
+        </div>
+      </section>
 
-      {!editable && <p className="muted small">ตัวละครนี้ไม่ใช่ของคุณ ใช้คำสั่งไม่ได้</p>}
+      {!editable && <p className="small hint">ตัวละครนี้ไม่ใช่ของคุณ ใช้คำสั่งไม่ได้</p>}
 
-      <h3>{title}</h3>
-      {menu === "check" ? (
-        <div className="card">
-          <div className="row two">
-            {([a1, a2] as AttrKey[]).map((v, i) => (
-              <select
-                key={i}
-                value={v}
-                aria-label={`เต๋าลูกที่ ${i + 1}`}
-                onChange={(e) => (i === 0 ? setA1 : setA2)(e.target.value as AttrKey)}
-              >
-                {ATTR_ORDER.map((k) => (
-                  <option key={k} value={k}>
-                    {ATTR_LABEL[k]} (d{sizes[k]})
-                  </option>
-                ))}
-              </select>
-            ))}
+      {menu === "root" ? (
+        <div className="wheel">
+          <button className="badge x" disabled={off} onClick={() => go("check")}>
+            <span className="orb"><Icon name="dice" /></span>
+            <span className="b-label">เช็ก</span>
+            <kbd>X</kbd>
+          </button>
+          <button className="attack-bar" disabled={off} onClick={attack} autoFocus>
+            <span className="diamond"><span className="unrot"><Icon name="sword" /></span></span>
+            <span className="atk-name">โจมตี</span>
+            <kbd>A</kbd>
+          </button>
+          <div className="badge-row">
+            <button className="badge q" disabled={off || spells.length === 0} onClick={() => go("spell")}>
+              <span className="orb"><Icon name="spell" /></span>
+              <span className="b-label">สเปล {spells.length > 0 && <small>{spells.length}</small>}</span>
+              <kbd>Q</kbd>
+            </button>
+            <button className="badge e" disabled={off || skills.length === 0} onClick={() => go("skill")}>
+              <span className="orb"><Icon name="skill" /></span>
+              <span className="b-label">สกิล {skills.length > 0 && <small>{skills.length}</small>}</span>
+              <kbd>E</kbd>
+            </button>
           </div>
-          <label className="field">
-            โบนัส/โทษ
-            <input className="text-input" inputMode="numeric" value={mod} onChange={(e) => setMod(e.target.value)} />
-          </label>
-          <button className="primary" disabled={busy || !editable} onClick={() => roll("Check", [a1, a2], toInt(mod))}>
-            ทอย {ATTR_LABEL[a1]} + {ATTR_LABEL[a2]}
+          <button className="defend-bar" disabled={off} onClick={guard}>
+            <span className="d-icon"><Icon name="shield" /></span>
+            <span>ป้องกัน (Guard)</span>
+            <kbd>D</kbd>
           </button>
         </div>
-      ) : cmds.length === 0 ? (
-        <p className="muted small">
-          {menu === "attack" ? "ยังไม่มีอาวุธ" : "ยังไม่มีคำสั่ง เพิ่มได้ที่แท็บสกิลในชีท"}
-        </p>
       ) : (
-        <ul className="plain command-list" ref={list}>
-          {cmds.map((m) => (
-            <li key={m.key} className={`command${m.off || busy || !editable ? " off" : ""}`}>
-              <div className="command-row">
-                <button
-                  className="command-main"
-                  disabled={busy || !editable || !!m.off}
-                  title={m.off && m.off !== "x" ? m.off : undefined}
-                  onClick={m.run}
-                  autoFocus={m === cmds[0]}
-                >
-                  <span className="command-name">{m.label}</span>
-                  {m.sub && <span className="muted small">{m.sub}</span>}
-                </button>
-                {m.cost && (
-                  <span className="costs">
-                    {m.cost.map(([k, t]) => (
-                      <span key={k} className={`gem ${k}`}>
-                        {t}
-                      </span>
+        <section className="sub-panel">
+          <h3>{title}</h3>
+          {menu === "check" ? (
+            <div>
+              <div className="row two">
+                {([a1, a2] as AttrKey[]).map((v, i) => (
+                  <select
+                    key={i}
+                    value={v}
+                    aria-label={`เต๋าลูกที่ ${i + 1}`}
+                    onChange={(e) => (i === 0 ? setA1 : setA2)(e.target.value as AttrKey)}
+                  >
+                    {ATTR_ORDER.map((k) => (
+                      <option key={k} value={k}>
+                        {ATTR_LABEL[k]} (d{sizes[k]})
+                      </option>
                     ))}
-                  </span>
-                )}
+                  </select>
+                ))}
               </div>
-            </li>
-          ))}
-        </ul>
+              <label className="field">
+                โบนัส/โทษ
+                <input className="text-input" inputMode="numeric" value={mod} onChange={(e) => setMod(e.target.value)} />
+              </label>
+              <button className="primary" disabled={off} onClick={() => roll("Check", [a1, a2], toInt(mod))}>
+                ทอย {ATTR_LABEL[a1]} + {ATTR_LABEL[a2]}
+              </button>
+            </div>
+          ) : cmds.length === 0 ? (
+            <p className="muted small">ยังไม่มีอาวุธ ไปติ๊ก equipped ในแท็บอุปกรณ์ของชีท</p>
+          ) : (
+            <ul className="plain command-list" ref={list}>
+              {cmds.map((m) => (
+                <li key={m.key} className={`command${m.off || off ? " off" : ""}`}>
+                  <div className="command-row">
+                    <button
+                      className="command-main"
+                      disabled={off || !!m.off}
+                      title={m.off && m.off !== "x" ? m.off : undefined}
+                      onClick={m.run}
+                      autoFocus={m === cmds[0]}
+                    >
+                      <span className="command-name">{m.label}</span>
+                      {m.sub && <span className="muted small">{m.sub}</span>}
+                    </button>
+                    {m.cost && (
+                      <span className="costs">
+                        {m.cost.map(([k, t]) => (
+                          <span key={k} className={`gem ${k}`}>
+                            {t}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button className="link back" onClick={() => setMenu("root")}>
+            ◀ ย้อนกลับ (Esc)
+          </button>
+        </section>
       )}
 
-      {menu !== "root" && (
-        <button className="link back" onClick={() => setMenu("root")}>
-          ◀ ย้อนกลับ
-        </button>
-      )}
       {last && (
-        <div>
+        <section className="sub-panel">
           <h3>ผลล่าสุด</h3>
           <RollCard e={last} />
-        </div>
+        </section>
       )}
+      <div className="action-tag" aria-hidden>
+        <span>ACTION</span>
+      </div>
     </main>
   );
 }
