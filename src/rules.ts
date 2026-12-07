@@ -1,4 +1,4 @@
-import type { AttrKey, DieSize, StatusKey } from "./types";
+import type { AttrKey, Character, DieSize, StatusKey } from "./types";
 
 /** Returns an integer in 1..sides. Injected so tests can script the dice. */
 export type Rng = (sides: number) => number;
@@ -125,4 +125,33 @@ export function runCheck(input: CheckInput, rng: Rng = secureRng): CheckResult {
     success,
     damage: input.damageBase !== undefined ? hr + input.damageBase : undefined,
   };
+}
+
+/**
+ * Defense, Magic Defense and Initiative modifier from the equipped armor and shields (core rulebook, "Armor").
+ * Unarmored: Defense = Dexterity die size, Magic Defense = Insight die size. Martial armor sets a fixed Defense;
+ * other armor adds a bonus to the die size. Shields add to both. Bonuses from skills or accessories are not included.
+ * Saves imported before the martial flag existed are treated as martial when the armor value is 8 or more.
+ */
+export function defenseOf(c: Character): { def: number; mdef: number; init: number } {
+  const sizes = effectiveSizes(c.attributes, c.statuses);
+  const armor = c.gear.find((g) => g.kind === "armor" && g.equipped);
+  const martial = armor ? (armor.martial ?? (armor.def ?? 0) >= 8) : false;
+  let def = armor ? (martial ? armor.def ?? 0 : sizes.dex + (armor.def ?? 0)) : sizes.dex;
+  let mdef = sizes.ins + (armor?.mdef ?? 0);
+  let init = armor?.init ?? 0;
+  for (const g of c.gear) {
+    if (g.kind !== "shield" || !g.equipped) continue;
+    def += g.def ?? 0;
+    mdef += g.mdef ?? 0;
+    init += g.init ?? 0;
+  }
+  return { def: def + (c.mods?.def ?? 0), mdef: mdef + (c.mods?.mdef ?? 0), init: init + (c.mods?.init ?? 0) };
+}
+
+/** Affinity code (vu / rs / im / ab) of a character towards a weapon damage type, if the sheet records one. */
+export function affinityOf(c: Character, damageType?: string): "vu" | "rs" | "im" | "ab" | undefined {
+  if (!damageType) return undefined;
+  const key = damageType === "physical" ? "phys" : damageType === "wind" ? "air" : damageType;
+  return c.affinities?.[key];
 }

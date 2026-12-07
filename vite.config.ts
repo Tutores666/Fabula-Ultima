@@ -12,6 +12,7 @@ export default defineConfig({
         background: resolve(__dirname, "background.html"),
         dice: resolve(__dirname, "dice.html"),
         action: resolve(__dirname, "action.html"),
+        tracker: resolve(__dirname, "tracker.html"),
       },
     },
   },

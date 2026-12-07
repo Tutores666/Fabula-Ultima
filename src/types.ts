@@ -74,6 +74,8 @@ export interface Ability {
   note?: string;
   /** Fultimator description key. */
   desc?: string;
+  /** Offensive spells: casting rolls a check with these attributes (damage and type parsed from the description). */
+  cast?: { a1: AttrKey; a2: AttrKey; dmg?: number; type?: string; ignoresResist?: boolean };
 }
 
 export interface ClassEntry {
@@ -101,10 +103,14 @@ export interface GearEntry {
   ranged?: boolean;
   att1?: AttrKey;
   att2?: AttrKey;
+  /** Martial armor: `def` is a fixed Defense score instead of a bonus to the Dexterity die size. */
+  martial?: boolean;
   /** Armor / shield raw values as stored by Fultimator. */
   def?: number;
   mdef?: number;
   init?: number;
+  /** The attack ignores Resistances (stated in the attack text). */
+  ignoresResist?: boolean;
 }
 
 export interface Bond {
@@ -140,18 +146,15 @@ export interface Character {
   bonds: Bond[];
   /** Usable skills and spells with their MP / IP costs. Older saves may lack it. */
   abilities?: Ability[];
-  /** Present for enemies / NPCs imported from Fultimator: derived stats that PCs get from gear. */
-  npc?: {
-    rank: string;
-    species: string;
-    def: number;
-    mdef: number;
-    init: number;
-    magic: number;
-    /** damage type -> code (vu, rs, im, ab) */
-    affinities?: Record<string, string>;
-  };
   notes: string;
+  /** Flat bonuses from the Fultimator "modifiers" block (only present when any is non-zero). */
+  mods?: { def: number; mdef: number; init: number; meleePrec: number; rangedPrec: number; magicPrec: number };
+  /** Damage affinities by Fultimator key (phys, air, bolt, dark, earth, fire, ice, light, poison): vu, rs, im, ab. */
+  affinities?: Partial<Record<string, "vu" | "rs" | "im" | "ab">>;
+  /** Set when this character has taken its turn in the given conflict round. */
+  turn?: { round: number; at: number; n?: number };
+  /** Turns per conflict round (elite 2, champion N); default 1. */
+  turns?: number;
   /** OBR player id of the owner (set at import time). */
   ownerId: string;
   ownerName: string;

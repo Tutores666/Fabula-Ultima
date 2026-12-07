@@ -1,7 +1,6 @@
-import { audioState, playTestKnocks } from "./dice/sound";
-import { onSoundStatus, soundStatus } from "./soundHost";
 import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
+import CombatControls from "./CombatControls";
 import { useCharacters, useObrReady, useParty, usePlayer, useSceneReady } from "./hooks";
 import { canEdit } from "./storage";
 import ImportPanel from "./ImportPanel";
@@ -31,16 +30,6 @@ export default function App() {
   const [view, setView] = useState<View>({ mode: "list" });
   const [diceOn, setDiceOn] = useState(overlayEnabled());
   const [soundOn, setSoundOn] = useState(soundEnabled());
-  const [soundMsg, setSoundMsg] = useState("");
-  const [, refresh] = useState(0);
-  useEffect(() => {
-    const off = onSoundStatus(() => refresh((n) => n + 1));
-    const id = window.setInterval(() => refresh((n) => n + 1), 1000);
-    return () => {
-      off();
-      window.clearInterval(id);
-    };
-  }, []);
   const [autoOn, setAutoOn] = useState(autoMenuEnabled());
   const [barsOn, setBarsOn] = useState(barsEnabled());
 
@@ -103,8 +92,7 @@ export default function App() {
     );
   }
 
-  const visibleChars = characters.filter((c) => !c.character.npc || player.role === "GM" || c.character.ownerId === player.id);
-  const sorted = [...visibleChars].sort((a, b) => {
+  const sorted = [...characters].sort((a, b) => {
     const mineA = a.character.ownerId === player.id ? 0 : 1;
     const mineB = b.character.ownerId === player.id ? 0 : 1;
     return mineA - mineB || a.character.name.localeCompare(b.character.name);
@@ -168,6 +156,8 @@ export default function App() {
         <RollLog rolls={rolls} limit={10} />
       </section>
 
+      {player && <CombatControls player={player} tokens={characters} />}
+
       <label className="check setting">
         <input
           type="checkbox"
@@ -189,21 +179,7 @@ export default function App() {
           }}
         />
         <span>เสียงเต๋า (เฉพาะเครื่องนี้)</span>
-        <button
-          className="link"
-          onClick={async () => {
-            const ok = await playTestKnocks();
-            setSoundMsg(ok ? "ถ้าไม่ได้ยิน ตรวจเสียงเครื่อง/แท็บที่ถูกปิดเสียง" : "เบราว์เซอร์ไม่ให้เล่นเสียง");
-          }}
-        >
-          ทดสอบเสียง
-        </button>
       </label>
-      {soundMsg && <p className="muted small">{soundMsg}</p>}
-      <p className="muted small">
-        สถานะเสียง: {audioState() === "running" ? "พร้อม" : "ยังไม่ปลดล็อก (คลิกในหน้านี้ 1 ครั้ง)"} · ทอยล่าสุด:{" "}
-        {soundStatus.lastRoll}
-      </p>
       <label className="check setting">
         <input
           type="checkbox"

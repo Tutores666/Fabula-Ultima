@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import OBR from "@owlbear-rodeo/sdk";
-import { ATTR_LABEL, ATTR_ORDER, type Ability, type AttrKey, type Character, type DieSize } from "./types";
+import OBR, { type Image } from "@owlbear-rodeo/sdk";
+import {
+  ATTR_LABEL,
+  ATTR_ORDER,
+  STATUS_LABEL,
+  STATUS_ORDER,
+  type Ability, type AttrKey, type Character,
+  type DieSize,
+} from "./types";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter } from "./storage";
-import { effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
+import { affinityOf, defenseOf, effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { sendRoll } from "./broadcast";
 import { throwDice } from "./dice/physics";
@@ -11,7 +18,16 @@ import { encodeTrack } from "./dice/track";
 import { REVEAL_MS } from "./dice/constants";
 import { overlayEnabled } from "./settings";
 import { RollCard } from "./RollLog";
-import { ACTION_POPOVER_ID } from "./actionMenu";
+import { ACTION_POPOVER_ID, setPicking } from "./actionMenu";
+
+type Affinity = "none" | "resist" | "vuln" | "immune" | "absorb";
+const AFFINITY_LABEL: Record<Affinity, string> = {
+  none: "ปกติ",
+  resist: "ต้านทาน (ดาเมจครึ่งเดียว)",
+  vuln: "อ่อนแอ (ดาเมจ 2 เท่า)",
+  immune: "ภูมิคุ้มกัน (ไม่เสีย HP)",
+  absorb: "ดูดซับ (ฟื้น HP เท่าดาเมจ)",
+};
 
 type Menu = "root" | "attack" | "spell" | "skill" | "item" | "check";
 type Cmd = { key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
@@ -66,11 +82,19 @@ export default function ActionApp() {
   const [last, setLast] = useState<RollEntry>();
   const [busy, setBusy] = useState(false);
   const [claimed, setClaimed] = useState(false);
+  const [bondUsed, setBondUsed] = useState(false);
   const [target, setTarget] = useState("");
+  const [picking, setPickingState] = useState(false);
+  const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
+  const [portrait, setPortrait] = useState("");
+  const [affinity, setAffinity] = useState<Affinity>("none");
   const [defText, setDefText] = useState("");
   const [dmgText, setDmgText] = useState("0");
   const [appliedId, setAppliedId] = useState("");
   const damageBase = useRef<number | undefined>();
+  const damageType = useRef<string | undefined>();
+  const magicRoll = useRef(false);
+  const ignoresResist = useRef(false);
   const timer = useRef<number>();
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -78,6 +102,73 @@ export default function ActionApp() {
   useEffect(() => {
     if (lastDmg !== undefined) setDmgText(String(lastDmg));
   }, [lastDmg]);
+
+  // The popover is click-through, so keep it only as tall as its content: the transparent
+  // rest of the frame would otherwise swallow clicks meant for the map.
+  useEffect(() => {
+    if (!rootEl) return;
+    const fit = () => {
+      const h = Math.min(760, Math.max(120, Math.ceil(rootEl.getBoundingClientRect().height) + 6));
+      OBR.popover.setHeight(ACTION_POPOVER_ID, h).catch(() => undefined);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(rootEl);
+    return () => ro.disconnect();
+  }, [rootEl]);
+
+  // Portrait: the token's own picture.
+  useEffect(() => {
+    if (!ready) return;
+    OBR.scene.items
+      .getItems([itemId])
+      .then((items) => {
+        const it = items[0];
+        if (it && it.type === "IMAGE") setPortrait((it as Image).image.url);
+      })
+      .catch(() => undefined);
+  }, [ready]);
+
+  // A newly chosen target (or a new roll) pre-fills Defense, or Magic Defense after a spell.
+  const tokensRef = useRef(tokens);
+  tokensRef.current = tokens;
+  const lastId = last?.id;
+  useEffect(() => {
+    const t = tokensRef.current.find((x) => x.id === target);
+    if (!t) return;
+    const d = defenseOf(t.character);
+    setDefText(String(magicRoll.current ? d.mdef : d.def));
+  }, [target, lastId]);
+
+  // Pre-select the target's affinity for the weapon's damage type when the sheet records one.
+  useEffect(() => {
+    const t = tokensRef.current.find((x) => x.id === target);
+    const code = t ? affinityOf(t.character, damageType.current) : undefined;
+    setAffinity(code === "vu" ? "vuln" : code === "rs" ? "resist" : code === "im" ? "immune" : code === "ab" ? "absorb" : "none");
+  }, [target, lastId]);
+
+  // Click-to-target: while picking, the next token the player selects on the map becomes the target.
+  useEffect(() => {
+    if (!picking) return;
+    return OBR.player.onChange((p) => {
+      const id = p.selection?.length === 1 ? p.selection[0] : undefined;
+      if (!id || id === itemId || !tokens.some((t) => t.id === id)) return;
+      setTarget(id);
+      setPickingState(false);
+      setPicking(false);
+    });
+  }, [picking, tokens]);
+  useEffect(
+    () => () => {
+      setPicking(false);
+    },
+    []
+  );
+  const togglePick = () => {
+    const on = !picking;
+    setPickingState(on);
+    setPicking(on);
+  };
 
   const c: Character | undefined = token?.character;
   const editable = !!(c && player && canEdit(c, player));
@@ -104,17 +195,26 @@ export default function ActionApp() {
     }, overlayEnabled() ? REVEAL_MS : 0);
   };
 
-  const roll = async (label: string, attrs: [AttrKey, AttrKey], modifier: number, base?: number) => {
+  const roll = async (
+    label: string,
+    attrs: [AttrKey, AttrKey],
+    modifier: number,
+    opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean } = {}
+  ) => {
     if (busy || !editable) return;
     const dieSizes: [DieSize, DieSize] = [sizes[attrs[0]], sizes[attrs[1]]];
     const thrown = throwDice(dieSizes);
     const queue = [...thrown.values];
     const result: CheckResult = runCheck(
-      { attrs, sizes: dieSizes, modifier, damageBase: base },
+      { attrs, sizes: dieSizes, modifier, damageBase: opts.base },
       () => queue.shift() ?? 1
     );
-    damageBase.current = base;
+    damageBase.current = opts.base;
+    damageType.current = opts.dtype;
+    magicRoll.current = !!opts.magic;
+    ignoresResist.current = !!opts.ignores;
     setClaimed(false);
+    setBondUsed(false);
     await publish(
       makeEntry(result, { who: player.name, whoId: player.id, char: c.name, label }),
       encodeTrack(thrown.track)
@@ -136,9 +236,9 @@ export default function ActionApp() {
   };
   const baseLabel = (l: string) => l.replace(/ \((Trait|Bond[^)]*)\)$/, "");
 
-  // Invoke a Trait (1 FP): reroll one or both dice. The new results replace the old ones.
+  // Invoke a Trait (1 FP): reroll one or both dice. The new results replace the old ones; not allowed after a fumble.
   const trait = async (which: 0 | 1 | 2) => {
-    if (!last || !canSpend) return;
+    if (!last || !canSpend || last.fumble) return;
     const dice: [number, number] = [...last.d];
     if (which !== 1) dice[0] = secureRng(last.s[0]);
     if (which !== 0) dice[1] = secureRng(last.s[1]);
@@ -146,9 +246,10 @@ export default function ActionApp() {
     await publish(rebuild(last, dice, last.mod, `${baseLabel(last.label)} (Trait)`));
   };
 
-  // Invoke a Bond (1 FP): add the bond's strength to the result.
+  // Invoke a Bond (1 FP): add the bond's strength to the result. Once per Check, not after a fumble.
   const bond = async (name: string, strength: number) => {
-    if (!last || !canSpend) return;
+    if (!last || !canSpend || bondUsed || last.fumble) return;
+    setBondUsed(true);
     await spendFp();
     await publish(rebuild(last, last.d, last.mod + strength, `${baseLabel(last.label)} (Bond ${name} +${strength})`));
   };
@@ -164,14 +265,35 @@ export default function ActionApp() {
   const targetTok = targets.find((t) => t.id === target);
   const mayHurt = !!(targetTok && canEdit(targetTok.character, player));
   const dmgAmount = Math.max(0, Math.trunc(Number(dmgText)) || 0);
+  // Affinities (core rulebook): resistance halves (rounded down here), vulnerability doubles, immunity ignores,
+  // absorption turns the damage into healing.
+  const ignored = ignoresResist.current && affinity === "resist";
+  const effective =
+    affinity === "resist" && !ignored
+      ? Math.floor(dmgAmount / 2)
+      : affinity === "vuln"
+        ? dmgAmount * 2
+        : affinity === "immune"
+          ? 0
+          : dmgAmount;
   const applyDamage = async () => {
     if (!last || !targetTok || !mayHurt || dmgAmount <= 0 || appliedId === last.id) return;
+    if (effective <= 0 && affinity !== "absorb") return;
     setAppliedId(last.id);
-    await updateCharacter(targetTok.id, (n) => void (n.hp.current = Math.max(0, n.hp.current - dmgAmount))).catch(
-      () => undefined
-    );
+    await updateCharacter(targetTok.id, (n) => {
+      n.hp.current =
+        affinity === "absorb"
+          ? Math.min(n.hp.max, n.hp.current + dmgAmount)
+          : Math.max(0, n.hp.current - effective);
+    }).catch(() => undefined);
+    const note = affinity === "none" ? "" : ` (${AFFINITY_LABEL[affinity].split(" ")[0]})`;
     OBR.notification
-      .show(`${c.name} ทำดาเมจ ${dmgAmount} ใส่ ${targetTok.character.name}`, "DEFAULT")
+      .show(
+        affinity === "absorb"
+          ? `${targetTok.character.name} ดูดซับดาเมจ ${dmgAmount} จาก ${c.name} ฟื้น HP`
+          : `${c.name} ทำดาเมจ ${effective} ใส่ ${targetTok.character.name}${note}`,
+        "DEFAULT"
+      )
       .catch(() => undefined);
   };
 
@@ -199,9 +321,26 @@ export default function ActionApp() {
     close();
   };
 
+  // Offensive spells: pay the cost, then roll the spell's own check (target's MDEF, magic precision bonus).
+  const castSpell = async (a: Ability) => {
+    const cast = a.cast;
+    if (!cast || !editable || busy || lack(a)) return;
+    await updateCharacter(itemId, (n) => {
+      n.mp.current = Math.max(0, n.mp.current - a.mp);
+      n.ip.current = Math.max(0, n.ip.current - a.ip);
+    }).catch(() => undefined);
+    await roll(a.name, [cast.a1, cast.a2], c.mods?.magicPrec ?? 0, {
+      base: cast.dmg,
+      dtype: cast.type,
+      magic: true,
+      ignores: cast.ignoresResist,
+    });
+  };
+
   const guard = () => {
     if (!editable) return;
-    OBR.notification.show(`${c.name} ตั้งท่า Guard`, "DEFAULT").catch(() => undefined);
+    OBR.notification
+      .show(`${c.name} ใช้ Guard: ต้านทานดาเมจทุกประเภท, +2 ผล Opposed Check, คุ้มกันเป้าหมายจากการโจมตีระยะประชิดได้ 1 ตัว (จนถึงต้นเทิร์นหน้า)`, "DEFAULT").catch(() => undefined);
     close();
   };
 
@@ -213,9 +352,13 @@ export default function ActionApp() {
   const skills = abilities.filter((a) => a.src === "skill" || a.src === "custom");
   const items = abilities.filter((a) => a.src === "item");
 
+  // Weapon accuracy plus the sheet's flat precision bonus for melee or ranged attacks.
+  const precOf = (w: (typeof weapons)[number]) =>
+    (w.prec ?? 0) + (w.melee ? (c.mods?.meleePrec ?? 0) : w.ranged ? (c.mods?.rangedPrec ?? 0) : 0);
+
   const weaponRoll = (w: (typeof shown)[number]) => {
     const attrs: [AttrKey, AttrKey] | undefined = w.att1 && w.att2 ? [w.att1, w.att2] : undefined;
-    if (attrs) roll(`โจมตี: ${w.name}`, attrs, w.prec ?? 0, w.damage ?? 0);
+    if (attrs) roll(`โจมตี: ${w.name}`, attrs, precOf(w), { base: w.damage ?? 0, dtype: w.damageType, ignores: w.ignoresResist });
   };
   const attack = () => {
     const only = shown[0];
@@ -234,7 +377,10 @@ export default function ActionApp() {
   const onKey = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-    if (e.key === "Escape") return menu === "root" ? void close() : setMenu("root");
+    if (e.key === "Escape") {
+      if (picking) return togglePick();
+      return menu === "root" ? void close() : setMenu("root");
+    }
     if (menu === "root") {
       const k = e.key.toLowerCase();
       if (k === "q") return go("spell");
@@ -243,6 +389,11 @@ export default function ActionApp() {
       if (k === "c") return go("check");
       if (k === "d") return guard();
       if (k === "a") return attack();
+    }
+    if (menu !== "root" && menu !== "check" && /^[1-9]$/.test(e.key)) {
+      const btn = list.current?.querySelectorAll<HTMLButtonElement>("button.command-main")[Number(e.key) - 1];
+      if (btn && !btn.disabled) btn.click();
+      return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const btns = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
@@ -257,14 +408,16 @@ export default function ActionApp() {
     src.map((a) => ({
       key: a.id,
       label: a.name,
-      sub: a.note,
+      sub: a.cast
+        ? `${a.note ? `${a.note} · ` : ""}ทอย ${ATTR_LABEL[a.cast.a1]}+${ATTR_LABEL[a.cast.a2]}${a.cast.dmg !== undefined ? ` · HR+${a.cast.dmg}` : ""}`
+        : a.note,
       off: lack(a),
       cost: [
         ...(a.mp > 0 ? ([["mp", `MP ${a.mp}`]] as [string, string][]) : []),
         ...(a.ip > 0 ? ([["ip", `IP ${a.ip}`]] as [string, string][]) : []),
         ...(a.mp === 0 && a.ip === 0 ? ([["free", "ฟรี"]] as [string, string][]) : []),
       ],
-      run: () => useAbility(a),
+      run: () => (a.cast ? castSpell(a) : useAbility(a)),
     }));
 
   let title = "";
@@ -296,17 +449,40 @@ export default function ActionApp() {
   const off = busy || !editable;
 
   return (
-    <main className="app action" onKeyDown={onKey}>
+    <main className="app action" onKeyDown={onKey} ref={setRootEl}>
       <section className="party">
-        <div className="action-head">
-          <strong>{c.name}</strong>
-          <span className="small">Lv {c.level} · FP {c.fabulaPoints}</span>
+        <div className="party-top">
+          <div className="portrait" aria-hidden>
+            {portrait ? <img src={portrait} alt="" /> : <span>{c.name.slice(0, 1)}</span>}
+          </div>
+          <div className="party-info">
+            <strong className="party-name">{c.name}</strong>
+            <span className="small party-sub">
+              Lv {c.level} · FP {c.fabulaPoints}
+            </span>
+            <span className="party-def">
+              <span className="gem free">DEF {defenseOf(c).def}</span>
+              <span className="gem free">MDEF {defenseOf(c).mdef}</span>
+            </span>
+          </div>
+          <button className="x-close" aria-label="ปิดเมนู (Esc)" title="ปิด (Esc)" onClick={close}>
+            ✕
+          </button>
         </div>
         <div className="action-gauges">
           <Gauge kind="hp" label="HP" cur={c.hp.current} max={c.hp.max} />
           <Gauge kind="mp" label="MP" cur={c.mp.current} max={c.mp.max} />
           <Gauge kind="ip" label="IP" cur={c.ip.current} max={c.ip.max} />
         </div>
+        {STATUS_ORDER.some((k) => c.statuses[k]) && (
+          <div className="st-row">
+            {STATUS_ORDER.filter((k) => c.statuses[k]).map((k) => (
+              <span key={k} className={`st-chip${k.endsWith("Up") ? " up" : ""}`}>
+                {STATUS_LABEL[k]}
+              </span>
+            ))}
+          </div>
+        )}
       </section>
 
       {!editable && <p className="small hint">ตัวละครนี้ไม่ใช่ของคุณ ใช้คำสั่งไม่ได้</p>}
@@ -389,7 +565,10 @@ export default function ActionApp() {
                       onClick={m.run}
                       autoFocus={m === cmds[0]}
                     >
-                      <span className="command-name">{m.label}</span>
+                      <span className="command-name">
+                        <span className="cmd-no">{cmds.indexOf(m) + 1}</span>
+                        {m.label}
+                      </span>
                       {m.sub && <span className="muted small">{m.sub}</span>}
                     </button>
                     {m.cost && (
@@ -419,14 +598,28 @@ export default function ActionApp() {
           {last.dmg !== undefined && (
             <div className="fp-menu">
               <span className="small muted">เป้าหมาย</span>
-              <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="เลือกเป้าหมาย">
-                <option value="">— เลือกเป้าหมาย —</option>
-                {targets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.character.name} (HP {t.character.hp.current}/{t.character.hp.max})
-                  </option>
-                ))}
-              </select>
+              <button className={picking ? "primary" : undefined} onClick={togglePick}>
+                {picking ? "คลิกโทเค็นเป้าหมายบนแผนที่… (กดอีกครั้งเพื่อยกเลิก)" : targetTok ? "เปลี่ยนเป้าหมาย (คลิกโทเค็น)" : "เลือกเป้าหมาย (คลิกโทเค็นบนแผนที่)"}
+              </button>
+              {targetTok && (
+                <span className="target-card">
+                  ◎ {targetTok.character.name}{" "}
+                  <small>
+                    HP {targetTok.character.hp.current}/{targetTok.character.hp.max}
+                  </small>
+                </span>
+              )}
+              <details>
+                <summary className="small">หรือเลือกจากรายการ</summary>
+                <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="เลือกเป้าหมายจากรายการ">
+                  <option value="">— เลือกเป้าหมาย —</option>
+                  {targets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.character.name} (HP {t.character.hp.current}/{t.character.hp.max})
+                    </option>
+                  ))}
+                </select>
+              </details>
               <div className="fp-row">
                 <input
                   className="text-input"
@@ -440,6 +633,16 @@ export default function ActionApp() {
                   ตรวจโดน/พลาด
                 </button>
               </div>
+              {targetTok && (
+                <div className="fp-row">
+                  <button onClick={() => setDefText(String(defenseOf(targetTok.character).def))}>
+                    DEF {defenseOf(targetTok.character).def}
+                  </button>
+                  <button onClick={() => setDefText(String(defenseOf(targetTok.character).mdef))}>
+                    MDEF {defenseOf(targetTok.character).mdef}
+                  </button>
+                </div>
+              )}
               <div className="fp-row">
                 <input
                   className="text-input"
@@ -448,14 +651,34 @@ export default function ActionApp() {
                   onChange={(e) => setDmgText(e.target.value)}
                   aria-label="ดาเมจที่จะหัก"
                 />
+                <select
+                  value={affinity}
+                  onChange={(e) => setAffinity(e.target.value as Affinity)}
+                  aria-label="ความสัมพันธ์ต่อประเภทดาเมจของเป้าหมาย"
+                >
+                  {(Object.keys(AFFINITY_LABEL) as Affinity[]).map((k) => (
+                    <option key={k} value={k}>
+                      {AFFINITY_LABEL[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fp-row">
                 <button
                   className="primary"
-                  disabled={!targetTok || !mayHurt || dmgAmount <= 0 || appliedId === last.id}
+                  disabled={
+                    !targetTok ||
+                    !mayHurt ||
+                    dmgAmount <= 0 ||
+                    appliedId === last.id ||
+                    (effective <= 0 && affinity !== "absorb")
+                  }
                   onClick={applyDamage}
                 >
-                  {appliedId === last.id ? "หักแล้ว" : "หัก HP เป้าหมาย"}
+                  {appliedId === last.id ? "หักแล้ว" : affinity === "absorb" ? "ฟื้น HP เป้าหมาย" : `หัก HP ${effective}`}
                 </button>
               </div>
+              {ignored && <span className="small muted">สเปลนี้ไม่สนความต้านทาน จึงคิดดาเมจเต็ม</span>}
               {targetTok && !mayHurt && (
                 <span className="small muted">แก้ HP ตัวละครนี้ได้เฉพาะเจ้าของหรือ GM</span>
               )}
@@ -466,14 +689,14 @@ export default function ActionApp() {
             <div className="fp-menu">
               <span className="small muted">Fabula Points: {c.fabulaPoints} (ใช้ 1 แต้มต่อครั้ง)</span>
               <div className="fp-row">
-                <button disabled={!canSpend} onClick={() => trait(0)}>
+                <button disabled={!canSpend || last.fumble} onClick={() => trait(0)}>
                   Trait: ทอย d{last.s[0]} ใหม่
                 </button>
-                <button disabled={!canSpend} onClick={() => trait(1)}>
+                <button disabled={!canSpend || last.fumble} onClick={() => trait(1)}>
                   Trait: ทอย d{last.s[1]} ใหม่
                 </button>
               </div>
-              <button disabled={!canSpend} onClick={() => trait(2)}>
+              <button disabled={!canSpend || last.fumble} onClick={() => trait(2)}>
                 Trait: ทอยใหม่ทั้งคู่
               </button>
               <div className="fp-row">
@@ -483,13 +706,20 @@ export default function ActionApp() {
                   c.bonds.map((b) => {
                     const n = strengthOf(b.feelings);
                     return (
-                      <button key={b.name} disabled={!canSpend} onClick={() => bond(b.name, n)} title={b.feelings}>
+                      <button
+                        key={b.name}
+                        disabled={!canSpend || bondUsed || last.fumble}
+                        onClick={() => bond(b.name, n)}
+                        title={b.feelings}
+                      >
                         Bond: {b.name} +{n}
                       </button>
                     );
                   })
                 )}
               </div>
+              {last.fumble && <span className="small muted">Fumble: ใช้ Trait/Bond ไม่ได้</span>}
+              {bondUsed && !last.fumble && <span className="small muted">ใช้ Bond ไปแล้ว (ได้ครั้งเดียวต่อการเช็ก)</span>}
               {last.fumble && (
                 <button className="primary" disabled={claimed} onClick={claimFumble}>
                   {claimed ? "รับ Fabula Point แล้ว" : "รับ 1 Fabula Point (Fumble)"}

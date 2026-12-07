@@ -1,8 +1,7 @@
 import { DiceScene } from "./DiceScene";
 import { ATTR_COLOR, BANNER_MS, ROLL_ANIM_MS } from "./constants";
 import { decodeTrack } from "./track";
-import { playRollSounds, prepareAudio, unlockAudio } from "./sound";
-import { SYNC_CHANNEL, soundHandledElsewhere } from "../soundOwner";
+import { playRollSounds } from "./sound";
 import { soundEnabled } from "../settings";
 import { describeDice, isRollEntry, outcomeOf } from "../rollFormat";
 import type { RollEntry } from "../rolls";
@@ -82,21 +81,8 @@ function main() {
   }
 
   scene?.start();
-  try {
-    const sync = new BroadcastChannel(SYNC_CHANNEL);
-    sync.postMessage({ id: entry.id });
-    sync.close();
-  } catch {
-    // BroadcastChannel unavailable: sound falls back to a fixed delay.
-  }
   const track = decodeTrack(params.get("k"));
-  if (track && !reduceMotion && soundEnabled() && !soundHandledElsewhere()) {
-    // Best effort: works only if the browser lets this page make sound.
-    prepareAudio();
-    unlockAudio();
-    const began = performance.now();
-    window.setTimeout(() => playRollSounds(track, -(performance.now() - began) + 150), 150);
-  }
+  if (track && !reduceMotion && soundEnabled()) playRollSounds(track);
   window.setTimeout(() => showBanner(entry), reduceMotion ? 150 : (scene?.durationMs ?? ROLL_ANIM_MS) + 100);
   window.setTimeout(() => document.body.classList.add("leaving"), ROLL_ANIM_MS + BANNER_MS - 450);
 }

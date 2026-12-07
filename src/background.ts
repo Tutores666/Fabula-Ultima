@@ -5,6 +5,7 @@ import { decodeTrack } from "./dice/track";
 import { overlayEnabled } from "./settings";
 import { registerTokenMenu, watchSelection } from "./actionMenu";
 import { watchTokenBars } from "./tokenBars";
+import { watchTracker } from "./combat";
 
 /**
  * Hidden page that stays loaded while the extension is enabled in a room.
@@ -19,6 +20,7 @@ OBR.onReady(() => {
   registerTokenMenu();
   watchSelection();
   watchTokenBars();
+  watchTracker();
   OBR.broadcast.onMessage(DICE_CHANNEL, async (event) => {
     if (!overlayEnabled()) return;
     const data = event.data as { entry?: unknown; track?: unknown } | undefined;

@@ -66,6 +66,32 @@ const readResource = (v: unknown): { current: number; max: number } => {
   return { current, max };
 };
 
+const AFFINITY_KEYS = ["phys", "air", "bolt", "dark", "earth", "fire", "ice", "light", "poison"];
+
+const readAffinities = (v: unknown): Character["affinities"] => {
+  if (!isObj(v)) return undefined;
+  const out: NonNullable<Character["affinities"]> = {};
+  for (const k of [...AFFINITY_KEYS, "wind"]) {
+    const a = v[k];
+    // NPC files call air damage "wind".
+    if (a === "vu" || a === "rs" || a === "im" || a === "ab") out[k === "wind" ? "air" : k] = a;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+};
+
+const readMods = (v: unknown): Character["mods"] => {
+  if (!isObj(v)) return undefined;
+  const mods = {
+    def: num(v.def),
+    mdef: num(v.mdef),
+    init: num(v.init),
+    meleePrec: num(v.meleePrec),
+    rangedPrec: num(v.rangedPrec),
+    magicPrec: num(v.magicPrec),
+  };
+  return Object.values(mods).some((n) => n !== 0) ? mods : undefined;
+};
+
 const readGear = (list: unknown, kind: GearEntry["kind"]): GearEntry[] => {
   const out: GearEntry[] = [];
   for (const raw of arr(list)) {
@@ -88,6 +114,7 @@ const readGear = (list: unknown, kind: GearEntry["kind"]): GearEntry[] => {
       entry.att1 = attrFromName(raw.att1);
       entry.att2 = attrFromName(raw.att2);
     } else {
+      entry.martial = raw.martial === true;
       entry.def = num(raw.def);
       entry.mdef = num(raw.mdef);
       entry.init = num(raw.init);
@@ -131,6 +158,29 @@ const descKey = (v: unknown): string | undefined => {
   return /^[A-Za-z0-9_.-]{1,60}$/.test(s) ? s : undefined;
 };
 
+const attrKeyOf = (v: unknown): AttrKey | undefined => {
+  const name = str(v).toLowerCase();
+  return (Object.keys(ATTR_ALIASES) as AttrKey[]).find((k) => ATTR_ALIASES[k].includes(name));
+};
+
+/** Offensive spells carry their check attributes; damage and type are read from the description text. */
+const readCast = (raw: Json): Ability["cast"] => {
+  if (raw.isOffensive !== true) return undefined;
+  const a1 = attrKeyOf(raw.attr1);
+  const a2 = attrKeyOf(raw.attr2);
+  if (!a1 || !a2) return undefined;
+  const text = str(raw.description);
+  const dmg = text.match(/HR\s*\+\s*(\d+)/i)?.[1];
+  const type = text.match(/\*\*(physical|air|bolt|dark|earth|fire|ice|light|poison)\*\*/i)?.[1]?.toLowerCase();
+  return {
+    a1,
+    a2,
+    dmg: dmg ? parseInt(dmg, 10) : undefined,
+    type,
+    ignoresResist: /ignores?\s+(?:all\s+)?Resistances?/i.test(text) || undefined,
+  };
+};
+
 const readSpells = (list: unknown): Ability[] => {
   const out: Ability[] = [];
   for (const cls of arr(list)) {
@@ -152,6 +202,7 @@ const readSpells = (list: unknown): Ability[] => {
         ip: 0,
         note: note || undefined,
         desc: descKey(raw.description),
+        cast: readCast(raw),
       });
     }
   }
@@ -184,6 +235,7 @@ const readStatuses = (v: unknown): Record<StatusKey, boolean> => {
 export const MAX_CHARACTER_BYTES = 12_000;
 
 export interface ImportResult {
+  kind?: "pc" | "npc";
   character: Omit<Character, "ownerId" | "ownerName" | "importedAt">;
   warnings: string[];
   bytes: number;
@@ -199,6 +251,8 @@ export function parseFultimatorCharacter(text: string): ImportResult {
   if (!isObj(data)) throw new ImportError("โครงสร้างไฟล์ไม่ถูกต้อง (ต้องเป็น object)");
 
   const warnings: string[] = [];
+
+  if (data.dataType === "npc") return parseFultimatorNpc(data);
 
   if (data.dataType !== undefined && data.dataType !== "pc") {
     throw new ImportError(
@@ -251,6 +305,8 @@ export function parseFultimatorCharacter(text: string): ImportResult {
     bonds: readBonds(info.bonds),
     abilities: readSpells(data.classes),
     notes: "",
+    mods: readMods(data.modifiers),
+    affinities: readAffinities(data.affinities),
   };
 
   if (character.classes.length === 0) warnings.push("ไม่พบข้อมูล Class");
@@ -262,5 +318,194 @@ export function parseFultimatorCharacter(text: string): ImportResult {
     );
   }
 
-  return { character, warnings, bytes };
+  return { kind: "pc", character, warnings, bytes };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enemies (Fultimator "npc" files). Derived scores follow the core rulebook's NPC design rules:
+// HP = 2 x level + 5 x Might die, MP = level + 5 x Willpower die, Defense / Magic Defense = current
+// Dexterity / Insight die size, accuracy bonus = level / 10 (rounded down), +5 / +10 / +15 damage at level 20 / 40 / 60,
+// elite = double HP and 2 turns, champion N = HP x N, double MP and N turns.
+// ---------------------------------------------------------------------------------------------
+
+const DAMAGE_TYPES = "physical|air|wind|bolt|dark|earth|fire|ice|light|poison";
+const damageTypeOf = (v: unknown): string | undefined => {
+  const t = str(v).toLowerCase();
+  if (!t) return undefined;
+  return t === "wind" ? "air" : t;
+};
+const specialText = (v: unknown): string =>
+  arr(v)
+    .map((x) => str(x))
+    .join(" ");
+const ignoresResist = (text: string): boolean => /ignores?\s+(?:all\s+)?Resistances?/i.test(text);
+
+function parseFultimatorNpc(data: Json): ImportResult {
+  const warnings: string[] = [];
+  const name = str(data.name);
+  if (!name) throw new ImportError("ไม่พบชื่อศัตรู (name) ในไฟล์");
+
+  const level = Math.max(1, num(data.lvl, 5));
+  const accBonus = Math.floor(level / 10);
+  const extraDmg = level >= 60 ? 15 : level >= 40 ? 10 : level >= 20 ? 5 : 0;
+  const extra = isObj(data.extra) ? data.extra : {};
+
+  const attrs = isObj(data.attributes) ? data.attributes : {};
+  const attributes = {} as Record<AttrKey, DieSize>;
+  for (const key of ATTR_ORDER) attributes[key] = readAttr(attrs, key);
+
+  const rank = str(data.rank).toLowerCase();
+  const championN = rank.startsWith("champion")
+    ? Math.max(2, Math.floor(num(rank.match(/\d+/)?.[0], num(data.champion, 2))))
+    : 0;
+  const turns = championN > 0 ? championN : rank === "elite" ? 2 : 1;
+  const hpMult = championN > 0 ? championN : rank === "elite" ? 2 : 1;
+  if (championN > 0 && !/\d/.test(rank) && data.champion === undefined) {
+    warnings.push("ไม่พบจำนวนทหารที่ champion นี้แทน จึงใช้ 2 ตรวจ HP และจำนวนเทิร์นเอง");
+  }
+
+  const hpMax = (2 * level + 5 * attributes.mig + num(extra.hp)) * hpMult;
+  const mpMax = (level + 5 * attributes.wlp + num(extra.mp)) * (championN > 0 ? 2 : 1);
+  const precision = extra.precision === true ? 3 : 0;
+  const magic = extra.magic === true ? 3 : 0;
+
+  const gear: GearEntry[] = [];
+  for (const raw of arr(data.weaponattacks)) {
+    if (!isObj(raw) || !isObj(raw.weapon)) continue;
+    const w = raw.weapon;
+    const a1 = attrKeyOf(w.att1);
+    const a2 = attrKeyOf(w.att2);
+    if (!a1 || !a2) continue;
+    const melee = str(w.range, "melee").toLowerCase() === "melee";
+    gear.push({
+      name: str(raw.name, str(w.name)).slice(0, 40) || "Attack",
+      kind: "weapon",
+      equipped: true,
+      damageType: damageTypeOf(w.type),
+      damage: num(w.damage) + extraDmg,
+      prec: num(w.prec) + num(raw.flathit),
+      hands: num(w.hands) || undefined,
+      melee,
+      ranged: !melee,
+      att1: a1,
+      att2: a2,
+      ignoresResist: ignoresResist(specialText(raw.special)) || undefined,
+    });
+  }
+  for (const raw of arr(data.attacks)) {
+    if (!isObj(raw)) continue;
+    const a1 = attrKeyOf(raw.attr1);
+    const a2 = attrKeyOf(raw.attr2);
+    if (!a1 || !a2) continue;
+    const melee = str(raw.range, "melee").toLowerCase() === "melee";
+    gear.push({
+      name: str(raw.name).slice(0, 40) || "Attack",
+      kind: "weapon",
+      equipped: true,
+      damageType: damageTypeOf(raw.type),
+      damage: 5 + extraDmg + (raw.extraDamage === true ? 5 : 0),
+      prec: 0,
+      melee,
+      ranged: !melee,
+      att1: a1,
+      att2: a2,
+      ignoresResist: ignoresResist(specialText(raw.special)) || undefined,
+    });
+  }
+  const readNpcArmor = (v: unknown, kind: "armor" | "shield") => {
+    if (!isObj(v) || !str(v.name)) return;
+    const martial = v.martial === true;
+    gear.push({
+      name: str(v.name).slice(0, 40),
+      kind,
+      equipped: true,
+      martial,
+      def: martial ? num(v.def) : num(v.defbonus, num(v.def)),
+      mdef: num(v.mdefbonus, num(v.mdef)),
+      init: num(v.init),
+    });
+  };
+  readNpcArmor(data.armor, "armor");
+  readNpcArmor(data.shield, "shield");
+
+  const abilities: Ability[] = [];
+  for (const raw of arr(data.spells)) {
+    if (!isObj(raw)) continue;
+    const spellName = str(raw.name);
+    if (!spellName) continue;
+    const mp = parseInt(str(raw.mp).match(/\d+/)?.[0] ?? "0", 10);
+    const perTarget = /x\s*T/i.test(str(raw.mp));
+    const effect = str(raw.effect);
+    const note = [str(raw.target), str(raw.duration), perTarget ? "MP ต่อเป้าหมาย" : ""]
+      .filter(Boolean)
+      .join(" · ")
+      .slice(0, 60);
+    let cast: Ability["cast"];
+    const a1 = attrKeyOf(raw.attr1);
+    const a2 = attrKeyOf(raw.attr2);
+    if (str(raw.type).toLowerCase() === "offensive" && a1 && a2) {
+      const dmg = effect.match(/HR\s*\+\s*(\d+)/i)?.[1];
+      const type = effect.match(new RegExp(`HR\\s*\\+\\s*\\d+\\s*\\]?\\**\\s*(${DAMAGE_TYPES})`, "i"))?.[1];
+      cast = {
+        a1,
+        a2,
+        dmg: dmg ? parseInt(dmg, 10) + extraDmg : undefined,
+        type: damageTypeOf(type),
+        ignoresResist: ignoresResist(effect) || undefined,
+      };
+    }
+    abilities.push({
+      id: `sp-${abilities.length}-${spellName.slice(0, 12)}`,
+      name: spellName.slice(0, 40),
+      src: "spell",
+      mp: Number.isFinite(mp) ? mp : 0,
+      ip: 0,
+      note: note || undefined,
+      cast,
+    });
+  }
+
+  const rankBonus = championN > 0 ? championN : rank === "elite" ? 2 : 0;
+  const mods = {
+    def: num(extra.def),
+    mdef: num(extra.mDef),
+    init: rankBonus + num(extra.extrainit),
+    meleePrec: accBonus + precision,
+    rangedPrec: accBonus + precision,
+    magicPrec: accBonus + magic,
+  };
+
+  const character: ImportResult["character"] = {
+    v: 1,
+    sourceId: str(data.id) || undefined,
+    name,
+    level,
+    identity: str(data.species),
+    theme: [rank, str(data.villain)].filter((x) => x && x !== "soldier").join(" · "),
+    origin: "",
+    pronouns: "",
+    zenit: 0,
+    fabulaPoints: 0,
+    attributes,
+    hp: { current: hpMax, max: hpMax },
+    mp: { current: mpMax, max: mpMax },
+    ip: { current: 0, max: 0 },
+    statuses: readStatuses(data.statuses),
+    classes: [],
+    gear: gear.slice(0, 20),
+    bonds: [],
+    abilities: abilities.slice(0, 40),
+    notes: str(data.traits).slice(0, 300),
+    mods: Object.values(mods).some((n) => n !== 0) ? mods : undefined,
+    affinities: readAffinities(data.affinities),
+    turns: turns > 1 ? turns : undefined,
+  };
+  if (gear.length === 0) warnings.push("ไม่พบการโจมตีของศัตรู เพิ่มเองไม่ได้ในเวอร์ชันนี้");
+  if (rank === "") warnings.push("ไม่พบ rank ใช้เป็น soldier");
+
+  const bytes = new TextEncoder().encode(JSON.stringify(character)).length;
+  if (bytes > MAX_CHARACTER_BYTES) {
+    throw new ImportError(`ข้อมูลศัตรูใหญ่เกินไป (${bytes} bytes, จำกัด ${MAX_CHARACTER_BYTES})`);
+  }
+  return { kind: "npc", character, warnings, bytes };
 }

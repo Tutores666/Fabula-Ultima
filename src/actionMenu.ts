@@ -4,6 +4,30 @@ import { toToken } from "./storage";
 import { autoMenuEnabled } from "./settings";
 
 export const ACTION_POPOVER_ID = "com.fabula-ultima.unofficial/action";
+const PICK_KEY = "fu-picking-target";
+const KEEP_KEY = "fu-keep-menu-until";
+
+/** While the command window waits for a target click (and briefly after), selecting another token must not close it. */
+export function setPicking(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PICK_KEY, "1");
+    else {
+      localStorage.removeItem(PICK_KEY);
+      localStorage.setItem(KEEP_KEY, String(Date.now() + 2500));
+    }
+  } catch {
+    // Storage unavailable: the window may close when another token is selected.
+  }
+}
+
+const holdMenuOpen = (): boolean => {
+  try {
+    return localStorage.getItem(PICK_KEY) === "1" || Date.now() < Number(localStorage.getItem(KEEP_KEY) ?? 0);
+  } catch {
+    return false;
+  }
+};
+
 export const ACTION_MENU_ID = "com.fabula-ultima.unofficial/token-menu";
 
 /** Open the JRPG command window next to a token. */
@@ -13,9 +37,12 @@ export async function openActionMenu(itemId: string): Promise<void> {
     id: ACTION_POPOVER_ID,
     url: `${window.location.origin}/action.html?item=${encodeURIComponent(itemId)}`,
     anchorElementId: itemId,
-    width: 340,
-    height: 540,
+    width: 320,
+    height: 420,
     hidePaper: true,
+    // No full-screen backdrop: clicks reach the map, so you can select, drag or target other tokens
+    // while the menu is open. It closes itself when the selection moves away (see watchSelection).
+    disableClickAway: true,
     anchorOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
     transformOrigin: { horizontal: "LEFT", vertical: "CENTER" },
   });
@@ -64,6 +91,7 @@ export function watchSelection(): void {
     const sel = player.selection ?? [];
     window.setTimeout(async () => {
       if (mine !== ticket) return;
+      if (holdMenuOpen()) return;
       const id = sel.length === 1 ? sel[0] : "";
       if (!id || !autoMenuEnabled()) return closeIfOpen();
       if (id === openFor) return;
