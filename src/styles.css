@@ -1118,6 +1118,32 @@ html.action-page body {
   flex-wrap: wrap;
 }
 
+/* ---------- enemy / NPC card ---------- */
+.npc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.npc-stats,
+.npc-aff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tag.aff-vu {
+  border-color: #ff9aa8;
+  color: #ffc4cc;
+}
+.tag.aff-rs {
+  border-color: #8fe3ff;
+  color: #c4f0ff;
+}
+.tag.aff-im,
+.tag.aff-ab {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
 /* ---------- click-to-target ---------- */
 .action .target-card {
   background: rgba(244, 207, 93, 0.16);

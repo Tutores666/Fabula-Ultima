@@ -27,3 +27,11 @@ if (claw.damage !== 8 || claw.prec !== 1 + 3 + 1) fail(`claw ${claw.damage}/${cl
 if (c.abilities?.[0].mp !== 10 || c.abilities?.length !== 2) fail("abilities");
 if (c.attributes.mig !== 10 || c.attributes.wlp !== 6) fail("attrs");
 console.log("OK npc", c.hp.max, c.mp.max, c.npc);
+
+// Press Start "Desdemona Perses" (elite, level 10, Dex d8, Insight d8, Combat Tunic +1/+1):
+// core rulebook NPC rules give Defense = Dex die + 1 = 9 and Magic Defense = Insight die + 1 = 9.
+import { readFileSync } from "node:fs";
+const des = parseFultimatorAny(readFileSync(new URL("./fixtures/desdemona.json", import.meta.url), "utf8")).character;
+if (des.npc?.def !== 9 || des.npc?.mdef !== 9) fail(`desdemona def/mdef ${des.npc?.def}/${des.npc?.mdef}`);
+if (!des.abilities?.[0]?.cast || des.abilities[0].cast.dmg !== 15) fail("offensive spell cast data");
+console.log("OK desdemona", des.npc);

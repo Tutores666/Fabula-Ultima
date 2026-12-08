@@ -49,6 +49,15 @@ export function useCombat(enabled: boolean): CombatState {
   return state;
 }
 
+/** Turns per round: elite 2, champion N (rank "champion2"...), everyone else 1. */
+export function turnsPerRound(c: Character): number {
+  if (c.turns && c.turns > 1) return c.turns;
+  const rank = c.npc?.rank ?? "";
+  if (rank === "elite") return 2;
+  const n = rank.match(/^champion([1-6])$/)?.[1];
+  return n ? Number(n) : 1;
+}
+
 export async function startCombat(tokens: CharacterToken[]): Promise<void> {
   // Clear leftovers from an earlier conflict so nobody starts the first round marked as done.
   await Promise.all(tokens.map((t) => updateCharacter(t.id, (n: Character) => void delete n.turn)));

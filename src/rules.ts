@@ -134,6 +134,8 @@ export function runCheck(input: CheckInput, rng: Rng = secureRng): CheckResult {
  * Saves imported before the martial flag existed are treated as martial when the armor value is 8 or more.
  */
 export function defenseOf(c: Character): { def: number; mdef: number; init: number } {
+  // Imported enemies carry their final scores (importNpc.ts).
+  if (c.npc) return { def: c.npc.def, mdef: c.npc.mdef, init: Math.round(c.npc.init) };
   const sizes = effectiveSizes(c.attributes, c.statuses);
   const armor = c.gear.find((g) => g.kind === "armor" && g.equipped);
   const martial = armor ? (armor.martial ?? (armor.def ?? 0) >= 8) : false;
@@ -152,6 +154,14 @@ export function defenseOf(c: Character): { def: number; mdef: number; init: numb
 /** Affinity code (vu / rs / im / ab) of a character towards a weapon damage type, if the sheet records one. */
 export function affinityOf(c: Character, damageType?: string): "vu" | "rs" | "im" | "ab" | undefined {
   if (!damageType) return undefined;
-  const key = damageType === "physical" ? "phys" : damageType === "wind" ? "air" : damageType;
-  return c.affinities?.[key];
+  // Fultimator calls physical "phys" and air damage "air" or "wind", depending on the file.
+  const keys =
+    damageType === "physical" ? ["phys", "physical"] : damageType === "air" || damageType === "wind" ? ["air", "wind"] : [damageType];
+  for (const src of [c.affinities, c.npc?.affinities]) {
+    for (const k of keys) {
+      const v = src?.[k];
+      if (v === "vu" || v === "rs" || v === "im" || v === "ab") return v;
+    }
+  }
+  return undefined;
 }

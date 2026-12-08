@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter, type CharacterToken } from "./storage";
-import { TRACKER_POPOVER_ID, nextSide, setCombat, useCombat, type Member, type Side } from "./combat";
+import { TRACKER_POPOVER_ID, nextSide, turnsPerRound, setCombat, useCombat, type Member, type Side } from "./combat";
 
 const SIDE_LABEL: Record<Side, string> = { pc: "ผู้เล่น", npc: "ศัตรู" };
 
@@ -53,7 +53,7 @@ export default function TrackerApp() {
     }
     const auto: Side = roleOf(t.character.ownerId) === "PLAYER" ? "pc" : "npc";
     const turn = t.character.turn?.round === state.round ? t.character.turn : undefined;
-    const total = Math.max(1, t.character.turns ?? 1);
+    const total = turnsPerRound(t.character);
     const taken = turn ? Math.min(total, turn.n ?? 1) : 0;
     members.push({ token: t, side: o ?? auto, acted: taken >= total, at: turn?.at ?? 0, total, taken });
   }

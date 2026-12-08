@@ -1,7 +1,7 @@
 import * as CANNON from "cannon-es";
 import { Quaternion, Vector3 } from "three";
 import { buildDie, type DieSides, type DieShape } from "./geometry";
-import type { Track } from "./track";
+import type { Hit, Track } from "./track";
 
 import { ARENA_X, ARENA_Y, DIE_SCALE } from "./arena";
 
@@ -117,6 +117,29 @@ function attempt(sizes: DieSides[]): Attempt {
     return body;
   });
 
+  const hits: Hit[] = [];
+  const lastHit = new Map<number, number>();
+  let stepNo = 0;
+  for (const body of bodies) {
+    body.addEventListener("collide", (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
+      const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+      if (speed < 3) return;
+      const isStatic = e.body.type === CANNON.Body.STATIC;
+      const kind: Hit["kind"] = !isStatic ? "dice" : e.body.shapes[0] instanceof CANNON.Plane ? "floor" : "wall";
+      const ms = stepNo * STEP * 1000;
+      const last = lastHit.get(body.id) ?? -1e9;
+      if (ms - last < 180) return; // like the Owlbear dice: one sound per die at a time
+      lastHit.set(body.id, ms);
+      const strength = Math.min(1, speed / 20);
+      // One physical knock can report several contacts; keep the strongest.
+      const near = hits.find((h) => h.kind === kind && Math.abs(h.ms - ms) < 45);
+      if (near) {
+        if (strength > near.strength) near.strength = strength;
+      } else {
+        hits.push({ ms, kind, strength });
+      }
+    });
+  }
   const rows: number[][] = [];
   const snap = () => {
     const row: number[] = [];
@@ -133,6 +156,7 @@ function attempt(sizes: DieSides[]): Attempt {
   let settled = false;
   const maxSteps = Math.floor(MAX_SECONDS / STEP);
   for (let step = 1; step <= maxSteps; step++) {
+    stepNo = step;
     world.step(STEP);
     if (step % every === 0) snap();
     const still = bodies.every((b) => b.velocity.length() < 0.25 && b.angularVelocity.length() < 0.5);
@@ -149,7 +173,7 @@ function attempt(sizes: DieSides[]): Attempt {
   rows.forEach((r, i) => data.set(r, i * r.length));
   return {
     values: tops.map((t) => t.value),
-    track: { dice: bodies.length, fps: FPS, frames: rows.length, data },
+    track: { dice: bodies.length, fps: FPS, frames: rows.length, data, hits: hits.sort((a, b) => a.ms - b.ms) },
     settled,
     // A die leaning on a wall or another die does not show one clear face.
     flat: tops.every((t) => t.dot > 0.985) && bodies.every((b) => b.position.z < DIE_SCALE * 1.05),

@@ -329,7 +329,7 @@ export default function ActionApp() {
       n.mp.current = Math.max(0, n.mp.current - a.mp);
       n.ip.current = Math.max(0, n.ip.current - a.ip);
     }).catch(() => undefined);
-    await roll(a.name, [cast.a1, cast.a2], c.mods?.magicPrec ?? 0, {
+    await roll(a.name, [cast.a1, cast.a2], c.mods?.magicPrec ?? c.npc?.magic ?? 0, {
       base: cast.dmg,
       dtype: cast.type,
       magic: true,

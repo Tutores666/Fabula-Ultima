@@ -96,12 +96,18 @@ export function parseFultimatorNpc(raw: string): ImportResult {
   if (extra.init) init += 4;
   const rankInit = CHAMPION.test(rank) ? Number(rank.slice(-1)) : rank === "elite" ? 2 : 0;
   init = rank === "groupvehicle" ? 0 : init + rankInit + num(armor.init);
+  // Core rulebook (NPC design): Defense = Dexterity die size and Magic Defense = Insight die size, plus armor.
+  // Martial armor (a non-zero fixed `def`) replaces the Dexterity die size instead of adding to it.
   const def = extra.defOverride
     ? num(extra.def)
-    : num(armor.def) + num(armor.defbonus) + num(shield.def) + num(shield.defbonus) + num(extra.def);
+    : (num(armor.def) > 0 ? num(armor.def) : dexRaw) +
+      num(armor.defbonus) +
+      num(shield.def) +
+      num(shield.defbonus) +
+      num(extra.def);
   const mdef = extra.mDefOverride
     ? num(extra.mDef)
-    : num(armor.mdefbonus) + num(shield.mdefbonus) + num(extra.mDef);
+    : insRaw + num(armor.mdefbonus) + num(shield.mdefbonus) + num(extra.mDef);
   const magic = Math.floor(lvl / 10) + (extra.magic ? 3 : 0);
 
   const baseDamage = 5 + Math.floor(lvl / 20) * 5 + (rank === "groupvehicle" ? 5 : 0);
@@ -138,7 +144,31 @@ export function parseFultimatorNpc(raw: string): ImportResult {
     const note = [text(s.target ?? s.targetDesc, 30), text(s.duration, 20), text(s.effect, 80)]
       .filter(Boolean)
       .join(" · ");
-    abilities.push({ id: `n-sp-${abilities.length}`, name: n, src: "spell", mp: Number.isFinite(cost) ? cost : 0, ip: 0, note: note || undefined });
+    // Offensive spells roll their own check: "HR + 15 [type]" in the effect text, plus the level damage bonus.
+    const a1 = ATTR_MAP[str(s.attr1).toLowerCase()];
+    const a2 = ATTR_MAP[str(s.attr2).toLowerCase()];
+    const effect = str(s.effect);
+    let cast: Ability["cast"];
+    if (str(s.type).toLowerCase() === "offensive" && a1 && a2) {
+      const dmg = effect.match(/HR\s*\+\s*(\d+)/i)?.[1];
+      const type = effect.match(/HR\s*\+\s*\d+\s*\]?\**\s*(physical|air|wind|bolt|dark|earth|fire|ice|light|poison)/i)?.[1];
+      cast = {
+        a1,
+        a2,
+        dmg: dmg ? parseInt(dmg, 10) + Math.floor(lvl / 20) * 5 : undefined,
+        type: type?.toLowerCase(),
+        ignoresResist: /ignores?\s+(?:all\s+)?Resistances?/i.test(effect) || undefined,
+      };
+    }
+    abilities.push({
+      id: `n-sp-${abilities.length}`,
+      name: n,
+      src: "spell",
+      mp: Number.isFinite(cost) ? cost : 0,
+      ip: 0,
+      note: note || undefined,
+      cast,
+    });
   }
   for (const s of arr(data.special)) {
     if (!isObj(s) || abilities.length >= 40) continue;
@@ -192,7 +222,7 @@ export function parseFultimatorNpc(raw: string): ImportResult {
 
   const bytes = new TextEncoder().encode(JSON.stringify(character)).length;
   if (bytes > MAX_CHARACTER_BYTES) throw new ImportError(`ข้อมูลศัตรูใหญ่เกินไป (${bytes} bytes)`);
-  return { character, warnings, bytes };
+  return { kind: "npc", character, warnings, bytes };
 }
 
 /** Accepts either a player character or an NPC export from Fultimator. */

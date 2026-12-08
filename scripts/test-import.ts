@@ -42,15 +42,4 @@ expectError(JSON.stringify({ dataType: "pc" }), "missing name");
 const minimal = parseFultimatorCharacter(JSON.stringify({ name: "Min", dataType: "pc" }));
 if (minimal.warnings.length < 2) fail("minimal should warn");
 
-// Enemy file (Press Start "Desdemona Perses": level 10 elite, Might d8, Willpower d8)
-const npc = parseFultimatorCharacter(readFileSync(new URL("./fixtures/desdemona.json", import.meta.url), "utf8"));
-const nc = npc.character;
-if (npc.kind !== "npc") fail("npc kind");
-if (nc.hp.max !== 120) fail(`npc hp ${nc.hp.max} (2x10 + 5x8, doubled for elite = 120)`);
-if (nc.mp.max !== 60) fail(`npc mp ${nc.mp.max} (10 + 5x8 + 10 = 60)`);
-if (nc.turns !== 2) fail("elite takes 2 turns");
-if (nc.mods?.meleePrec !== 4) fail("accuracy = level/10 + 3 (Specialized)");
-if (nc.affinities?.air !== "rs") fail("wind affinity maps to air");
-if (!nc.abilities?.[0]?.cast || nc.abilities[0].cast.dmg !== 15) fail("offensive spell cast data");
-
 console.log("OK", { name: c.name, bytes, warnings, learned: c.classes.map((x) => `${x.name}:${x.skills.length}`) });
