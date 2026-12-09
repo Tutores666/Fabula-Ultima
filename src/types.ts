@@ -146,6 +146,17 @@ export interface Character {
   bonds: Bond[];
   /** Usable skills and spells with their MP / IP costs. Older saves may lack it. */
   abilities?: Ability[];
+  /** Present for enemies / NPCs imported from Fultimator: derived stats that PCs get from gear. */
+  npc?: {
+    rank: string;
+    species: string;
+    def: number;
+    mdef: number;
+    init: number;
+    magic: number;
+    /** damage type -> code (vu, rs, im, ab) */
+    affinities?: Record<string, string>;
+  };
   notes: string;
   /** Flat bonuses from the Fultimator "modifiers" block (only present when any is non-zero). */
   mods?: { def: number; mdef: number; init: number; meleePrec: number; rangedPrec: number; magicPrec: number };
