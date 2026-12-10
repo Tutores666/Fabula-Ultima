@@ -19,6 +19,9 @@ import { REVEAL_MS } from "./dice/constants";
 import { overlayEnabled } from "./settings";
 import { RollCard } from "./RollLog";
 import { ACTION_POPOVER_ID, setPicking } from "./actionMenu";
+import { ElementIcon } from "./elements";
+import { StatusIcon } from "./statusIcons";
+import { computeOutcome, maxTargets, type Outcome } from "./targeting";
 
 type Affinity = "none" | "resist" | "vuln" | "immune" | "absorb";
 const AFFINITY_LABEL: Record<Affinity, string> = {
@@ -29,8 +32,18 @@ const AFFINITY_LABEL: Record<Affinity, string> = {
   absorb: "ดูดซับ (ฟื้น HP เท่าดาเมจ)",
 };
 
+/** An attack or spell waiting for the player to click its targets on the map. */
+interface Plan {
+  label: string;
+  attrs: [AttrKey, AttrKey];
+  modifier: number;
+  max: number;
+  opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean };
+  cost?: Ability;
+}
+
 type Menu = "root" | "attack" | "spell" | "skill" | "item" | "check";
-type Cmd = { key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
+type Cmd = { el?: string; key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
 
 const itemId = new URLSearchParams(window.location.search).get("item") ?? "";
 const close = () => OBR.popover.close(ACTION_POPOVER_ID).catch(() => undefined);
@@ -54,10 +67,10 @@ function Gauge({ kind, label, cur, max }: { kind: "hp" | "mp" | "ip"; label: str
 
 const PATHS: Record<string, string> = {
   sword: "M19 3l2 2-9.5 9.5-2-2L19 3zM8 13l3 3-3.5 3.5L6 21l-1-1 1.5-1.5L5 17z",
-  spell: "M12 2l2.2 6.3L21 9l-5 4.4L17.5 20 12 16.6 6.5 20 8 13.4 3 9l6.8-.7z",
+  spell: "M11 2l2.3 6.700L20 11l-6.7 2.300L11 20l-2.3-6.700L2 11l6.7-2.300zM19 3l.9 2.100L22 6l-2.1.9L19 9l-.9-2.100L16 6l2.1-.9z",
   skill: "M4 20c6-1 10-5 11-10l2 1-1 4 5-2c-2 5-8 8-17 7zM15 4l5 2-3 4z",
-  dice: "M12 2l9 5v10l-9 5-9-5V7l9-5zm0 4a1.4 1.4 0 100 2.8A1.4 1.4 0 0012 6zM8 12a1.4 1.4 0 100 2.8A1.4 1.4 0 008 12zm8 0a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8z",
-  bag: "M9 2h6v2h-1v3l4 6a6 6 0 11-12 0l4-6V4H9V2zm1.6 8.2L8.4 13.5h7.2l-2.2-3.3V6h-2.8v4.2z",
+  dice: "M12 2l9 5v10l-9 5-9-5V7l9-5zm0 5.500L7.3 15.500h9.400L12 7.500z",
+  bag: "M9 2h6v2h-1v4.200l4.6 8.100A2.4 2.4 0 0116.5 20h-9a2.4 2.4 0 01-2.1-3.700L10 8.200V4H9V2zM8.2 15h7.600l-2.3-4h-3z",
   shield: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5l8-3z",
 };
 
@@ -87,10 +100,16 @@ export default function ActionApp() {
   const [picking, setPickingState] = useState(false);
   const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
   const [portrait, setPortrait] = useState("");
+  const [editPortrait, setEditPortrait] = useState(false);
   const [affinity, setAffinity] = useState<Affinity>("none");
   const [defText, setDefText] = useState("");
   const [dmgText, setDmgText] = useState("0");
   const [appliedId, setAppliedId] = useState("");
+  const [plan, setPlan] = useState<Plan>();
+  const [picks, setPicks] = useState<string[]>([]);
+  const [volley, setVolley] = useState<Outcome[]>();
+  const volleyRef = useRef<{ ids: string[]; applied: Outcome[] } | undefined>();
+  const fireRef = useRef<(ids: string[]) => void>();
   const damageBase = useRef<number | undefined>();
   const damageType = useRef<string | undefined>();
   const magicRoll = useRef(false);
@@ -170,12 +189,41 @@ export default function ActionApp() {
     setPicking(on);
   };
 
+  // Targeting: every token the player clicks on the map joins the target list until the action's limit is reached.
+  useEffect(() => {
+    if (!plan) return;
+    return OBR.player.onChange((p) => {
+      const ids = (p.selection ?? []).filter((id) => id !== itemId && tokensRef.current.some((t) => t.id === id));
+      if (ids.length === 0) return;
+      setPicks((prev) => {
+        const next = [...prev];
+        for (const id of ids) if (!next.includes(id) && next.length < plan.max) next.push(id);
+        return next.length === prev.length ? prev : next;
+      });
+    });
+  }, [plan]);
+  // The last target fills the limit: roll straight away.
+  useEffect(() => {
+    if (plan && picks.length >= plan.max) fireRef.current?.(picks);
+  }, [picks, plan]);
+
   const c: Character | undefined = token?.character;
   const editable = !!(c && player && canEdit(c, player));
   const sizes = useMemo(() => (c ? effectiveSizes(c.attributes, c.statuses) : undefined), [c]);
 
   if (!ready || !player) return <main className="app action"><p className="muted">กำลังเชื่อมต่อ…</p></main>;
   if (!c || !sizes) return <main className="app action"><p className="muted">ไม่พบตัวละครบนโทเค็นนี้</p></main>;
+
+  const pv = { zoom: c.portrait?.zoom ?? 1, x: c.portrait?.x ?? 0, y: c.portrait?.y ?? 0 };
+  const pic = c.portrait?.url || portrait;
+  const setPv = (patch: Partial<NonNullable<Character["portrait"]>>) => {
+    if (!editable) return;
+    updateCharacter(itemId, (n) => {
+      const cur = n.portrait ?? { zoom: 1, x: 0, y: 0 };
+      n.portrait = { ...cur, ...patch };
+      if (!n.portrait.url) delete n.portrait.url;
+    }).catch(() => undefined);
+  };
 
   const toInt = (s: string) => (Number.isFinite(Number(s)) ? Math.trunc(Number(s)) : 0);
 
@@ -192,6 +240,7 @@ export default function ActionApp() {
     timer.current = window.setTimeout(() => {
       setLast(entry);
       setBusy(false);
+      if (volleyRef.current) void settle(entry);
     }, overlayEnabled() ? REVEAL_MS : 0);
   };
 
@@ -199,16 +248,18 @@ export default function ActionApp() {
     label: string,
     attrs: [AttrKey, AttrKey],
     modifier: number,
-    opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean } = {}
+    opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean; targets?: string[]; dl?: number } = {}
   ) => {
     if (busy || !editable) return;
     const dieSizes: [DieSize, DieSize] = [sizes[attrs[0]], sizes[attrs[1]]];
     const thrown = throwDice(dieSizes);
     const queue = [...thrown.values];
     const result: CheckResult = runCheck(
-      { attrs, sizes: dieSizes, modifier, damageBase: opts.base },
+      { attrs, sizes: dieSizes, modifier, damageBase: opts.base, dl: opts.dl },
       () => queue.shift() ?? 1
     );
+    volleyRef.current = opts.targets?.length ? { ids: opts.targets, applied: [] } : undefined;
+    setVolley(undefined);
     damageBase.current = opts.base;
     damageType.current = opts.dtype;
     magicRoll.current = !!opts.magic;
@@ -220,6 +271,71 @@ export default function ActionApp() {
       encodeTrack(thrown.track)
     );
   };
+
+  // Compare the roll with every target's Defense, then take (or give back) the HP. A Trait or Bond re-roll
+  // first returns what the earlier result took, so the final result is what stays applied.
+  const settle = async (entry: RollEntry) => {
+    const v = volleyRef.current;
+    if (!v) return;
+    const flags = { magic: magicRoll.current, dtype: damageType.current, ignores: ignoresResist.current };
+    const outs: Outcome[] = [];
+    for (const id of v.ids) {
+      const t = tokensRef.current.find((x) => x.id === id);
+      if (!t) continue;
+      const prev = v.applied.find((a) => a.id === id);
+      const o = computeOutcome(entry, id, t.character, flags);
+      try {
+        await updateCharacter(id, (n) => {
+          const start = n.hp.current;
+          if (prev && !prev.failed) n.hp.current = Math.min(n.hp.max, Math.max(0, n.hp.current + prev.delta));
+          const base = n.hp.current;
+          n.hp.current = Math.min(n.hp.max, Math.max(0, base - o.delta));
+          o.hpBefore = prev && !prev.failed ? prev.hpBefore : start;
+          o.hpAfter = n.hp.current;
+          o.delta = base - n.hp.current;
+        });
+      } catch {
+        o.failed = true;
+      }
+      outs.push(o);
+    }
+    v.applied = outs;
+    setVolley(outs);
+    const text = outs
+      .map((o) => (!o.hit ? `${o.name}: พลาด` : o.delta < 0 ? `${o.name}: ฟื้น ${-o.delta}` : `${o.name}: -${o.delta} HP`))
+      .join(" · ");
+    OBR.notification.show(`${entry.char} ${entry.label.replace(/^โจมตี: /, "")} → ${text}`, "DEFAULT").catch(() => undefined);
+  };
+
+  const begin = (p: Plan) => {
+    if (busy || !editable) return;
+    setPlan(p);
+    setPicks([]);
+    setPicking(true);
+  };
+  const cancelPlan = () => {
+    setPlan(undefined);
+    setPicks([]);
+    setPicking(false);
+  };
+  const fire = async (ids: string[]) => {
+    const p = plan;
+    if (!p || busy) return;
+    setPlan(undefined);
+    setPicks([]);
+    setPicking(false);
+    if (p.cost) {
+      const a = p.cost;
+      await updateCharacter(itemId, (n) => {
+        n.mp.current = Math.max(0, n.mp.current - a.mp);
+        n.ip.current = Math.max(0, n.ip.current - a.ip);
+      }).catch(() => undefined);
+    }
+    const only = ids.length === 1 ? tokensRef.current.find((t) => t.id === ids[0]) : undefined;
+    const dl = only ? (p.opts.magic ? defenseOf(only.character).mdef : defenseOf(only.character).def) : undefined;
+    await roll(p.label, p.attrs, p.modifier, { ...p.opts, targets: ids, dl });
+  };
+  fireRef.current = (ids) => void fire(ids);
 
   const spendFp = () =>
     updateCharacter(itemId, (n) => void (n.fabulaPoints = Math.max(0, n.fabulaPoints - 1))).catch(() => undefined);
@@ -325,15 +441,13 @@ export default function ActionApp() {
   const castSpell = async (a: Ability) => {
     const cast = a.cast;
     if (!cast || !editable || busy || lack(a)) return;
-    await updateCharacter(itemId, (n) => {
-      n.mp.current = Math.max(0, n.mp.current - a.mp);
-      n.ip.current = Math.max(0, n.ip.current - a.ip);
-    }).catch(() => undefined);
-    await roll(a.name, [cast.a1, cast.a2], c.mods?.magicPrec ?? c.npc?.magic ?? 0, {
-      base: cast.dmg,
-      dtype: cast.type,
-      magic: true,
-      ignores: cast.ignoresResist,
+    begin({
+      label: a.name,
+      attrs: [cast.a1, cast.a2],
+      modifier: c.mods?.magicPrec ?? c.npc?.magic ?? 0,
+      max: maxTargets(a.note),
+      opts: { base: cast.dmg, dtype: cast.type, magic: true, ignores: cast.ignoresResist },
+      cost: a,
     });
   };
 
@@ -358,7 +472,14 @@ export default function ActionApp() {
 
   const weaponRoll = (w: (typeof shown)[number]) => {
     const attrs: [AttrKey, AttrKey] | undefined = w.att1 && w.att2 ? [w.att1, w.att2] : undefined;
-    if (attrs) roll(`โจมตี: ${w.name}`, attrs, precOf(w), { base: w.damage ?? 0, dtype: w.damageType, ignores: w.ignoresResist });
+    if (attrs)
+      begin({
+        label: `โจมตี: ${w.name}`,
+        attrs,
+        modifier: precOf(w),
+        max: 1,
+        opts: { base: w.damage ?? 0, dtype: w.damageType, ignores: w.ignoresResist },
+      });
   };
   const attack = () => {
     const only = shown[0];
@@ -378,9 +499,11 @@ export default function ActionApp() {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     if (e.key === "Escape") {
+      if (plan) return cancelPlan();
       if (picking) return togglePick();
       return menu === "root" ? void close() : setMenu("root");
     }
+    if (plan) return;
     if (menu === "root") {
       const k = e.key.toLowerCase();
       if (k === "q") return go("spell");
@@ -408,6 +531,7 @@ export default function ActionApp() {
     src.map((a) => ({
       key: a.id,
       label: a.name,
+      el: a.cast?.type,
       sub: a.cast
         ? `${a.note ? `${a.note} · ` : ""}ทอย ${ATTR_LABEL[a.cast.a1]}+${ATTR_LABEL[a.cast.a2]}${a.cast.dmg !== undefined ? ` · HR+${a.cast.dmg}` : ""}`
         : a.note,
@@ -429,6 +553,7 @@ export default function ActionApp() {
       return {
         key: w.name,
         label: w.name,
+        el: w.damageType,
         sub: ok ? `${ATTR_LABEL[w.att1!]}+${ATTR_LABEL[w.att2!]} · HR+${w.damage ?? 0}` : "ไม่มีข้อมูล attribute",
         off: ok ? "" : "x",
         run: () => weaponRoll(w),
@@ -452,9 +577,18 @@ export default function ActionApp() {
     <main className="app action" onKeyDown={onKey} ref={setRootEl}>
       <section className="party">
         <div className="party-top">
-          <div className="portrait" aria-hidden>
-            {portrait ? <img src={portrait} alt="" /> : <span>{c.name.slice(0, 1)}</span>}
-          </div>
+          <button
+            className={`portrait${editPortrait ? " on" : ""}`}
+            aria-label="ปรับรูปตัวละคร"
+            title="กดเพื่อปรับรูป"
+            onClick={() => setEditPortrait((v) => !v)}
+          >
+            {pic ? (
+              <img src={pic} alt="" style={{ transform: `translate(${pv.x}%, ${pv.y}%) scale(${pv.zoom})` }} />
+            ) : (
+              <span>{c.name.slice(0, 1)}</span>
+            )}
+          </button>
           <div className="party-info">
             <strong className="party-name">{c.name}</strong>
             <span className="small party-sub">
@@ -477,7 +611,8 @@ export default function ActionApp() {
         {STATUS_ORDER.some((k) => c.statuses[k]) && (
           <div className="st-row">
             {STATUS_ORDER.filter((k) => c.statuses[k]).map((k) => (
-              <span key={k} className={`st-chip${k.endsWith("Up") ? " up" : ""}`}>
+              <span key={k} className={`st-chip st-${k}${k.endsWith("Up") ? " up" : ""}`}>
+                <StatusIcon status={k} size={16} className="st-ico" />
                 {STATUS_LABEL[k]}
               </span>
             ))}
@@ -485,9 +620,117 @@ export default function ActionApp() {
         )}
       </section>
 
+      {editPortrait && (
+        <section className="sub-panel portrait-edit">
+          <h3>ปรับรูป</h3>
+          {!editable && <p className="small muted">ปรับได้เฉพาะเจ้าของตัวละครหรือ GM</p>}
+          {(
+            [
+              ["ซูม", "zoom", 1, 4, 0.05],
+              ["ซ้าย–ขวา", "x", -50, 50, 1],
+              ["บน–ล่าง", "y", -50, 50, 1],
+            ] as const
+          ).map(([label, key, min, max, step]) => (
+            <label key={key} className="field">
+              {label}
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={pv[key]}
+                disabled={!editable}
+                onChange={(e) => setPv({ [key]: Number(e.target.value) })}
+              />
+            </label>
+          ))}
+          <label className="field">
+            ลิงก์รูปของตัวเอง (เว้นว่าง = ใช้รูปโทเค็น)
+            <input
+              className="text-input"
+              placeholder="https://…"
+              maxLength={500}
+              defaultValue={c.portrait?.url ?? ""}
+              disabled={!editable}
+              onBlur={(e) => setPv({ url: e.target.value.trim() })}
+            />
+          </label>
+          <div className="fp-row">
+            <button disabled={!editable} onClick={() => updateCharacter(itemId, (n) => void delete n.portrait).catch(() => undefined)}>
+              รีเซ็ต
+            </button>
+            <button className="primary" onClick={() => setEditPortrait(false)}>
+              เสร็จ
+            </button>
+          </div>
+        </section>
+      )}
+
       {!editable && <p className="small hint">ตัวละครนี้ไม่ใช่ของคุณ ใช้คำสั่งไม่ได้</p>}
 
-      {menu === "root" ? (
+      {plan ? (
+        <section className="sub-panel target-panel">
+          <h3>
+            เลือกเป้าหมาย {picks.length}/{plan.max}
+          </h3>
+          <p className="small muted">
+            <ElementIcon type={plan.opts.dtype} size={16} /> {plan.label.replace(/^โจมตี: /, "")} · คลิกโทเค็นบนแผนที่
+            {plan.max > 1 ? ` ได้สูงสุด ${plan.max} ตัว (ครบแล้วทอยเอง หรือกดทอยก่อนก็ได้)` : " แล้วทอยทันที"}
+          </p>
+          <ul className="plain target-list">
+            {picks.map((id) => {
+              const t = tokens.find((x) => x.id === id);
+              if (!t) return null;
+              const d = defenseOf(t.character);
+              return (
+                <li key={id} className="tchip">
+                  <span>
+                    ◎ {t.character.name}{" "}
+                    <small>
+                      HP {t.character.hp.current}/{t.character.hp.max} · {plan.opts.magic ? "MDEF" : "DEF"}{" "}
+                      {plan.opts.magic ? d.mdef : d.def}
+                    </small>
+                  </span>
+                  <button className="link" aria-label={`เอา ${t.character.name} ออก`} onClick={() => setPicks((p) => p.filter((x) => x !== id))}>
+                    ✕
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <details>
+            <summary className="small">หรือเลือกจากรายการ</summary>
+            <select
+              value=""
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v) setPicks((p) => (p.includes(v) || p.length >= plan.max ? p : [...p, v]));
+              }}
+              aria-label="เพิ่มเป้าหมายจากรายการ"
+            >
+              <option value="">— เพิ่มเป้าหมาย —</option>
+              {targets
+                .filter((t) => !picks.includes(t.id))
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.character.name} (HP {t.character.hp.current}/{t.character.hp.max})
+                  </option>
+                ))}
+            </select>
+          </details>
+          <div className="fp-row">
+            <button className="primary" disabled={picks.length === 0 || busy} onClick={() => fire(picks)}>
+              ทอยเลย ({picks.length} เป้า)
+            </button>
+            <button disabled={busy} onClick={() => fire([])} title="ทอยโดยไม่หัก HP อัตโนมัติ ใช้ช่องตรวจโดน/พลาดเอง">
+              ไม่เลือกเป้า
+            </button>
+          </div>
+          <button className="link back" onClick={cancelPlan}>
+            ◀ ยกเลิก (Esc)
+          </button>
+        </section>
+      ) : menu === "root" ? (
         <div className="wheel">
           <button className="badge x" disabled={off || items.length === 0} onClick={() => go("item")}>
             <span className="orb"><Icon name="bag" /></span>
@@ -568,6 +811,7 @@ export default function ActionApp() {
                       <span className="command-name">
                         <span className="cmd-no">{cmds.indexOf(m) + 1}</span>
                         {m.label}
+                        <ElementIcon type={m.el} size={16} className="el-ico" />
                       </span>
                       {m.sub && <span className="muted small">{m.sub}</span>}
                     </button>
@@ -595,7 +839,34 @@ export default function ActionApp() {
         <section className="sub-panel">
           <h3>ผลล่าสุด</h3>
           <RollCard e={last} />
-          {last.dmg !== undefined && (
+          {volley && (
+            <div className="fp-menu volley">
+              <span className="small muted">ผลต่อเป้าหมาย (หัก HP ให้อัตโนมัติแล้ว)</span>
+              <ul className="plain">
+                {volley.map((o) => (
+                  <li key={o.id} className={o.failed ? "bad" : o.hit ? "hit" : "miss"}>
+                    <b>{o.name}</b> <small>{o.defLabel} {o.def}</small>
+                    {o.aff && <ElementIcon type={damageType.current} size={14} />}
+                    <span>
+                      {o.failed
+                        ? "แก้ HP ไม่ได้ (ห้องไม่อนุญาต?) ให้ GM หักเอง"
+                        : !o.hit
+                          ? "พลาด"
+                          : o.aff === "im"
+                            ? "โดน แต่ภูมิคุ้มกัน (0)"
+                            : o.delta < 0
+                              ? `ดูดซับ ฟื้น ${-o.delta} · HP ${o.hpBefore}→${o.hpAfter}`
+                              : o.dmg > 0
+                                ? `โดน ดาเมจ ${o.delta}${o.aff === "rs" ? " (ต้านทาน)" : o.aff === "vu" ? " (อ่อนแอ ×2)" : ""} · HP ${o.hpBefore}→${o.hpAfter}`
+                                : "โดน"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <span className="small muted">ใช้ Trait/Bond ต่อได้ ระบบจะคืน HP ผลเดิมแล้วคิดใหม่ให้</span>
+            </div>
+          )}
+          {last.dmg !== undefined && !volleyRef.current && (
             <div className="fp-menu">
               <span className="small muted">เป้าหมาย</span>
               <button className={picking ? "primary" : undefined} onClick={togglePick}>

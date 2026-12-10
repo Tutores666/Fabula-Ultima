@@ -136,6 +136,8 @@ export interface Character {
   pronouns: string;
   zenit: number;
   fabulaPoints: number;
+  /** Command-window portrait: optional own picture URL plus zoom and offset (percent of the frame). */
+  portrait?: { url?: string; zoom: number; x: number; y: number };
   attributes: Record<AttrKey, DieSize>;
   hp: Resource;
   mp: Resource;
@@ -146,6 +148,7 @@ export interface Character {
   bonds: Bond[];
   /** Usable skills and spells with their MP / IP costs. Older saves may lack it. */
   abilities?: Ability[];
+  notes: string;
   /** Present for enemies / NPCs imported from Fultimator: derived stats that PCs get from gear. */
   npc?: {
     rank: string;
@@ -157,7 +160,6 @@ export interface Character {
     /** damage type -> code (vu, rs, im, ab) */
     affinities?: Record<string, string>;
   };
-  notes: string;
   /** Flat bonuses from the Fultimator "modifiers" block (only present when any is non-zero). */
   mods?: { def: number; mdef: number; init: number; meleePrec: number; rangedPrec: number; magicPrec: number };
   /** Damage affinities by Fultimator key (phys, air, bolt, dark, earth, fire, ice, light, poison): vu, rs, im, ab. */

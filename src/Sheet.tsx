@@ -11,8 +11,11 @@ import {
 } from "./types";
 import RollPanel from "./RollPanel";
 import Abilities from "./Abilities";
+import { ElementIcon } from "./elements";
+import { StatusIcon } from "./statusIcons";
+import { DefIcon, InitIcon, MdefIcon } from "./icons";
 import ConfirmButton from "./ConfirmButton";
-import { effectiveSizes } from "./rules";
+import { effectiveSizes, defenseOf } from "./rules";
 import RollLog from "./RollLog";
 import type { RollEntry } from "./rolls";
 import {
@@ -136,6 +139,7 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
   const crisis = c.hp.max > 0 && c.hp.current > 0 && c.hp.current <= Math.floor(c.hp.max / 2);
   const down = c.hp.current === 0;
   const effective = effectiveSizes(c.attributes, c.statuses);
+  const defense = defenseOf(c);
 
   return (
     <div className="stack">
@@ -153,6 +157,20 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
         ))}
       </div>
 
+      {!c.npc && (
+        <div className="def-strip" aria-label="ค่าป้องกัน">
+          <span className="def-chip" title="Defense">
+            <DefIcon /> <b>DEF</b> {defense.def}
+          </span>
+          <span className="def-chip" title="Magic Defense">
+            <MdefIcon /> <b>MDEF</b> {defense.mdef}
+          </span>
+          <span className="def-chip" title="Initiative">
+            <InitIcon /> <b>Init</b> {defense.init >= 0 ? `+${defense.init}` : defense.init}
+          </span>
+        </div>
+      )}
+
       {c.npc && (
         <div className="card npc-card">
           <div className="npc-line">
@@ -161,20 +179,22 @@ function Overview({ c, editable, save }: { c: Character; editable: boolean; save
             </span>
           </div>
           <div className="npc-stats">
-            <span className="gem free">DEF {c.npc.def}</span>
-            <span className="gem free">MDEF {c.npc.mdef}</span>
-            <span className="gem free">Init {c.npc.init}</span>
+            <span className="gem free"><DefIcon size={14} /> DEF {c.npc.def}</span>
+            <span className="gem free"><MdefIcon size={14} /> MDEF {c.npc.mdef}</span>
+            <span className="gem free"><InitIcon size={14} /> Init {c.npc.init}</span>
             <span className="gem free">Magic {c.npc.magic}</span>
           </div>
-          {c.npc.affinities && Object.keys(c.npc.affinities).length > 0 && (
-            <div className="npc-aff">
-              {Object.entries(c.npc.affinities).map(([k, v]) => (
-                <span key={k} className={`tag aff-${v}`}>
-                  {k} {AFFINITY[v] ?? v}
-                </span>
-              ))}
-            </div>
-          )}
+        </div>
+      )}
+
+      {Object.keys({ ...c.npc?.affinities, ...c.affinities }).length > 0 && (
+        <div className="npc-aff aff-row" aria-label="ความสัมพันธ์ต่อธาตุ">
+          {Object.entries({ ...c.npc?.affinities, ...c.affinities }).map(([k, v]) => (
+            <span key={k} className={`aff-chip aff-${v}`} title={`${k}: ${AFFINITY[v as string] ?? v}`}>
+              <ElementIcon type={k} size={20} />
+              <b>{String(v).toUpperCase()}</b>
+            </span>
+          ))}
         </div>
       )}
 
@@ -364,6 +384,7 @@ function StatusChip(props: {
       disabled={!editable}
       onClick={onToggle}
     >
+      <StatusIcon status={statusKey} size={18} className="st-ico" />
       {STATUS_LABEL[statusKey]}
     </button>
   );
