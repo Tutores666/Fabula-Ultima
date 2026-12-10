@@ -1,3 +1,4 @@
+import { parseOffense } from "./descriptions";
 import {
   type Ability,
   ATTR_ORDER,
@@ -165,18 +166,20 @@ const attrKeyOf = (v: unknown): AttrKey | undefined => {
 
 /** Offensive spells carry their check attributes; damage and type are read from the description text. */
 const readCast = (raw: Json): Ability["cast"] => {
-  if (raw.isOffensive !== true) return undefined;
-  const a1 = attrKeyOf(raw.attr1);
-  const a2 = attrKeyOf(raw.attr2);
-  if (!a1 || !a2) return undefined;
-  const text = str(raw.description);
-  const dmg = text.match(/HR\s*\+\s*(\d+)/i)?.[1];
-  const type = text.match(/\*\*(physical|air|bolt|dark|earth|fire|ice|light|poison)\*\*/i)?.[1]?.toLowerCase();
+  const flagged = raw.isOffensive === true || str(raw.type).toLowerCase() === "offensive";
+  // "description" is usually a translation key (the text is resolved when the spell is cast); older exports carry "effect" text.
+  const text = `${str(raw.effect)} ${str(raw.description)}`;
+  const found = parseOffense(text);
+  if (!flagged && !found?.certain) return undefined;
+  // Fultimator's default spell check is Insight + Willpower.
+  const a1 = attrKeyOf(raw.attr1) ?? "ins";
+  const a2 = attrKeyOf(raw.attr2) ?? "wlp";
+  const dt = str(raw.damagetype).toLowerCase();
   return {
     a1,
     a2,
-    dmg: dmg ? parseInt(dmg, 10) : undefined,
-    type,
+    dmg: found?.dmg,
+    type: found?.type ?? (/^(physical|air|wind|bolt|dark|earth|fire|ice|light|poison)$/.test(dt) ? dt : undefined),
     ignoresResist: /ignores?\s+(?:all\s+)?Resistances?/i.test(text) || undefined,
   };
 };

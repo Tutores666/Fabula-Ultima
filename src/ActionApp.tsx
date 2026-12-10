@@ -22,6 +22,7 @@ import { ACTION_POPOVER_ID, setPicking } from "./actionMenu";
 import { ElementIcon } from "./elements";
 import { StatusIcon } from "./statusIcons";
 import { computeOutcome, maxTargets, type Outcome } from "./targeting";
+import { loadDescriptions, parseOffense } from "./descriptions";
 
 type Affinity = "none" | "resist" | "vuln" | "immune" | "absorb";
 const AFFINITY_LABEL: Record<Affinity, string> = {
@@ -438,15 +439,34 @@ export default function ActionApp() {
   };
 
   // Offensive spells: pay the cost, then roll the spell's own check (target's MDEF, magic precision bonus).
+  // The rules text is read from Fultimator's translations (cached) when the saved spell has no damage yet,
+  // which also makes spells imported before this fix work without importing again.
+  const casting = useRef(false);
   const castSpell = async (a: Ability) => {
-    const cast = a.cast;
-    if (!cast || !editable || busy || lack(a)) return;
+    if (!editable || busy || casting.current || lack(a)) return;
+    let cast = a.cast;
+    if (a.desc && (!cast || cast.dmg === undefined || !cast.type)) {
+      casting.current = true;
+      const text = (await loadDescriptions([a.desc]))[a.desc];
+      casting.current = false;
+      const found = parseOffense(text);
+      if (found && cast) {
+        cast = { ...cast, dmg: cast.dmg ?? found.dmg, type: cast.type ?? found.type, ignoresResist: cast.ignoresResist || found.ignoresResist };
+      } else if (found?.certain) {
+        cast = { a1: "ins", a2: "wlp", dmg: found.dmg, type: found.type, ignoresResist: found.ignoresResist };
+      }
+    }
+    // Not an attack spell (heal, buff...): just spend the cost.
+    if (!cast) return useAbility(a);
+    if (cast.dmg === undefined) {
+      OBR.notification.show(`${a.name}: ไม่พบดาเมจพื้นฐานของสเปลนี้ ใช้ HR+0`, "WARNING").catch(() => undefined);
+    }
     begin({
       label: a.name,
       attrs: [cast.a1, cast.a2],
       modifier: c.mods?.magicPrec ?? c.npc?.magic ?? 0,
       max: maxTargets(a.note),
-      opts: { base: cast.dmg, dtype: cast.type, magic: true, ignores: cast.ignoresResist },
+      opts: { base: cast.dmg ?? 0, dtype: cast.type, magic: true, ignores: cast.ignoresResist },
       cost: a,
     });
   };
@@ -541,7 +561,7 @@ export default function ActionApp() {
         ...(a.ip > 0 ? ([["ip", `IP ${a.ip}`]] as [string, string][]) : []),
         ...(a.mp === 0 && a.ip === 0 ? ([["free", "ฟรี"]] as [string, string][]) : []),
       ],
-      run: () => (a.cast ? castSpell(a) : useAbility(a)),
+      run: () => (a.cast || a.src === "spell" ? castSpell(a) : useAbility(a)),
     }));
 
   let title = "";

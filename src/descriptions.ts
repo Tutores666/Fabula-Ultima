@@ -80,6 +80,25 @@ export function costHint(text: string | undefined): { mp: number; ip: number } {
   return hint;
 }
 
+const DAMAGE_TYPES = "physical|air|wind|bolt|dark|earth|fire|ice|light|poison";
+
+/** Damage of an offensive spell read from its rules text, e.g. "The target suffers 【HR + 15】 Light damage". */
+export function parseOffense(
+  text: string | undefined
+): { dmg: number; type?: string; ignoresResist?: boolean; certain: boolean } | undefined {
+  if (!text) return undefined;
+  const m = text.match(/HR\s*\+\s*(\d+)([^.]{0,60})/i);
+  if (!m) return undefined;
+  const type = m[2].match(new RegExp(`\\b(${DAMAGE_TYPES})\\b`, "i"))?.[1]?.toLowerCase();
+  return {
+    dmg: parseInt(m[1], 10),
+    type,
+    ignoresResist: /ignores?\s+(?:all\s+)?Resistances?/i.test(text) || undefined,
+    // Healing spells can also say "HR +": count it as an attack only when a damage type and "damage" follow.
+    certain: !!type && /damage/i.test(m[2]),
+  };
+}
+
 /** Split **bold** markers into pieces for rendering. */
 export function bold(text: string): { t: string; b: boolean }[] {
   return text
