@@ -1431,3 +1431,33 @@ button.portrait:hover, button.portrait.on { filter: brightness(1.25); }
 .st-chip { padding: 1px 9px 1px 4px; }
 .chip .st-ico { vertical-align: -4px; margin-right: 4px; filter: grayscale(1) brightness(.85); opacity: .7; }
 .chip.on .st-ico { filter: none; opacity: 1; }
+
+/* ---- Frameless picture icons (v0.15) ---- */
+.fu-ico { display: inline-block; object-fit: contain; vertical-align: middle; filter: drop-shadow(0 1px 2px rgba(0,0,0,.65)); user-select: none; }
+
+/* Status in the action menu: icon over its name, no pill */
+.st-row { gap: 10px 12px; }
+.st-chip, .st-chip.up, .st-chip[class*="st-"] {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
+  min-width: 46px; padding: 0; background: none; border: none; border-radius: 0; box-shadow: none;
+  font: 700 10px var(--serif); letter-spacing: .3px; color: #eaf0ff; text-shadow: 0 1px 2px #000;
+}
+.st-chip::before, .st-chip.up::before { content: none; }
+.st-chip .st-ico { width: 32px; height: 32px; margin: 0; }
+
+/* Status toggles on the sheet: same layout, dimmed until active */
+.chips .chip:has(.st-ico) {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px; padding: 4px 4px 2px;
+  background: none; border: none; box-shadow: none; border-radius: 6px;
+  font: 700 11px var(--serif); color: #9aa6dd; text-shadow: 0 1px 2px #000;
+}
+.chips .chip:has(.st-ico) .st-ico { width: 38px; height: 38px; margin: 0; filter: grayscale(1) brightness(.7) drop-shadow(0 1px 2px rgba(0,0,0,.6)); opacity: .65; transition: filter .15s, opacity .15s, transform .15s; }
+.chips .chip.on:has(.st-ico) { color: #fff; }
+.chips .chip.on:has(.st-ico) .st-ico { filter: drop-shadow(0 0 6px rgba(255,216,107,.85)) drop-shadow(0 1px 2px rgba(0,0,0,.6)); opacity: 1; transform: scale(1.06); }
+.chips .chip:has(.st-ico):hover:not(:disabled) .st-ico { opacity: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+
+/* Element affinity row: picture + code, no capsule */
+.aff-chip { padding: 0 6px 0 0; background: none; border: none; box-shadow: none; border-radius: 0; gap: 3px; }
+.aff-chip .fu-ico { width: 28px; height: 28px; }
+.aff-chip b { font-size: 14px; -webkit-text-stroke: .6px rgba(0,0,0,.7); paint-order: stroke fill; }
+.el-ico { margin-left: 5px; vertical-align: -4px; }

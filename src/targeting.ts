@@ -1,4 +1,10 @@
-import type { Character } from "./types";
+import type { Character, StatusKey } from "./types";
+
+/** A status change the player confirms per target (the rules text made it conditional). */
+export interface ManualFx {
+  status: StatusKey;
+  add: boolean;
+}
 import { affinityOf, defenseOf } from "./rules";
 
 const WORDS: Record<string, number> = {
@@ -44,6 +50,9 @@ export interface Outcome {
   hpBefore: number;
   hpAfter: number;
   failed?: boolean;
+  /** Statuses this result newly gave the target (taken back if a re-roll turns the hit into a miss). */
+  added?: StatusKey[];
+  manual?: ManualFx[];
 }
 
 /**
