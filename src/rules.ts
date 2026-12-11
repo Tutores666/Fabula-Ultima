@@ -165,3 +165,7 @@ export function affinityOf(c: Character, damageType?: string): "vu" | "rs" | "im
   }
   return undefined;
 }
+
+/** Bond strength = number of emotions in the bond (1-3). Feelings are free text, so count separators. */
+export const bondStrength = (feelings: string): number =>
+  Math.min(3, Math.max(1, feelings.split(/[,/;·&+]|\s{2,}/).filter((t) => t.trim()).length));

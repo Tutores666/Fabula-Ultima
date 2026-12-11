@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import type { Character } from "./types";
+import type { InitResult } from "./initiative";
 import { updateCharacter, type CharacterToken } from "./storage";
 
 export const COMBAT_KEY = "com.fabula-ultima.unofficial/combat";
@@ -15,6 +16,8 @@ export interface CombatState {
   first: Side;
   /** Per-token overrides of the automatic side (owned by a player = PC); "out" hides the token. */
   sides: Record<string, Side | "out">;
+  /** Outcome of the latest Initiative Group Check, shown in the tracker. */
+  init?: InitResult;
 }
 
 export const emptyCombat = (): CombatState => ({ active: false, round: 1, first: "pc", sides: {} });
@@ -27,6 +30,7 @@ export function readCombat(meta: Record<string, unknown>): CombatState {
     round: typeof v.round === "number" && v.round >= 1 ? Math.floor(v.round) : 1,
     first: v.first === "npc" ? "npc" : "pc",
     sides: v.sides && typeof v.sides === "object" ? (v.sides as CombatState["sides"]) : {},
+    init: v.init && typeof v.init === "object" && Array.isArray(v.init.rolls) ? v.init : undefined,
   };
 }
 

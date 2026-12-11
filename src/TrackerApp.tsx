@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter, type CharacterToken } from "./storage";
+import { rollInitiative } from "./initiative";
 import { TRACKER_POPOVER_ID, nextSide, turnsPerRound, setCombat, useCombat, type Member, type Side } from "./combat";
 
 const SIDE_LABEL: Record<Side, string> = { pc: "ผู้เล่น", npc: "ศัตรู" };
@@ -14,6 +15,7 @@ export default function TrackerApp() {
   const state = useCombat(ready && sceneReady);
   const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
   const [roles, setRoles] = useState<Record<string, string>>({});
+  const [leaderId, setLeaderId] = useState("");
 
   useEffect(() => {
     if (!ready) return;
@@ -74,6 +76,21 @@ export default function TrackerApp() {
     setCombat({ ...state, sides }).catch(() => undefined);
   };
 
+  // Initiative Group Check: heroes support the leader, the leader rolls against the best enemy Initiative.
+  const pcs = members.filter((m) => m.side === "pc");
+  const foes = members.filter((m) => m.side === "npc");
+  const leader = pcs.find((m) => m.token.id === leaderId) ?? pcs[0];
+  const canRollInit = gm && !!leader && foes.length > 0;
+  const rollInit = () => {
+    if (!leader || foes.length === 0) return;
+    const result = rollInitiative(
+      leader.token.character,
+      pcs.filter((m) => m !== leader).map((m) => m.token.character),
+      foes.map((m) => m.token.character)
+    );
+    setCombat({ ...state, first: result.ok ? "pc" : "npc", init: result }).catch(() => undefined);
+  };
+
   const row = (side: Side) => (
     <div className={`tr-row ${side}`}>
       <span className="tr-side">{SIDE_LABEL[side]}</span>
@@ -125,6 +142,26 @@ export default function TrackerApp() {
         </span>
         {gm && (
           <span className="tr-gm">
+            {pcs.length > 0 && (
+              <select
+                value={leader?.token.id ?? ""}
+                aria-label="หัวหน้ากลุ่มตอนทอย Initiative"
+                onChange={(e) => setLeaderId(e.target.value)}
+              >
+                {pcs.map((m) => (
+                  <option key={m.token.id} value={m.token.id}>
+                    หัวหน้า: {m.token.character.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              disabled={!canRollInit}
+              title={canRollInit ? "ทอย Initiative Group Check ให้ทั้งทีมผู้เล่น" : "ต้องมีทั้งฝั่งผู้เล่นและศัตรู"}
+              onClick={rollInit}
+            >
+              ทอย Initiative
+            </button>
             <button onClick={() => setCombat({ ...state, first: state.first === "pc" ? "npc" : "pc" })}>
               สลับฝั่ง Initiative
             </button>
@@ -137,6 +174,17 @@ export default function TrackerApp() {
           </span>
         )}
       </div>
+      {state.init && (
+        <div
+          className={`tr-init ${state.init.ok ? "ok" : "bad"}`}
+          title={state.init.rolls
+            .map((r) => `${r.leader ? "หัวหน้า " : ""}${r.name}: ${r.total}${r.fumble ? " (Fumble)" : r.crit ? " (Critical)" : ""} ${r.ok ? "✓" : "✗"}`)
+            .join("\n")}
+        >
+          Initiative: {state.init.rolls[0]?.name} ทอยได้ {state.init.rolls[0]?.total} สู้ DL {state.init.dl}
+          {state.init.bonus > 0 ? ` (โบนัสทีม +${state.init.bonus})` : ""} → {state.init.ok ? "ผู้เล่นได้ Initiative" : "ศัตรูได้ Initiative"}
+        </div>
+      )}
       {row("pc")}
       {row("npc")}
       {gm && excluded.length > 0 && (

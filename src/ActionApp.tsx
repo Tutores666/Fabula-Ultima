@@ -11,7 +11,7 @@ import {
 } from "./types";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter } from "./storage";
-import { affinityOf, defenseOf, effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
+import { affinityOf, bondStrength, defenseOf, effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { sendRoll } from "./broadcast";
 import { throwDice } from "./dice/physics";
@@ -591,8 +591,7 @@ export default function ActionApp() {
   };
 
   // Bond strength = number of emotions in the bond (1-3). Feelings are free text, so count separators.
-  const strengthOf = (feelings: string) =>
-    Math.min(3, Math.max(1, feelings.split(/[,/;·&+]|\s{2,}/).filter((t) => t.trim()).length));
+  const strengthOf = bondStrength;
 
   const lack = (a: Ability) =>
     c.mp.current < a.mp ? `MP ไม่พอ (ต้อง ${a.mp})` : c.ip.current < a.ip ? `IP ไม่พอ (ต้อง ${a.ip})` : "";

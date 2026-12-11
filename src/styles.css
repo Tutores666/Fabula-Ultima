@@ -1461,3 +1461,7 @@ button.portrait:hover, button.portrait.on { filter: brightness(1.25); }
 .aff-chip .fu-ico { width: 28px; height: 28px; }
 .aff-chip b { font-size: 14px; -webkit-text-stroke: .6px rgba(0,0,0,.7); paint-order: stroke fill; }
 .el-ico { margin-left: 5px; vertical-align: -4px; }
+
+.tr-init { font-size: 12px; padding: 2px 8px; border-radius: 6px; margin: 2px 0; }
+.tr-init.ok { background: rgba(60, 160, 90, 0.35); }
+.tr-init.bad { background: rgba(190, 60, 60, 0.35); }
