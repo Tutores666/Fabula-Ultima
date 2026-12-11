@@ -4,6 +4,8 @@
  * public translation file (English entry) when needed and kept in this
  * browser's local storage. All text belongs to its respective owners.
  */
+import type { StatusKey } from "./types";
+
 const SOURCE = "https://raw.githubusercontent.com/fultimator/fultimator/main/src/translation/data.json";
 const CACHE_KEY = "fu-descriptions-v1";
 
@@ -97,6 +99,64 @@ export function parseOffense(
     // Healing spells can also say "HR +": count it as an attack only when a damage type and "damage" follow.
     certain: !!type && /damage/i.test(m[2]),
   };
+}
+
+export interface StatusFx {
+  status: StatusKey;
+  /** True when the text applies it unconditionally; otherwise the player confirms it per target. */
+  auto: boolean;
+}
+export interface Effect {
+  attack?: NonNullable<ReturnType<typeof parseOffense>>;
+  /** Fixed amounts recovered, e.g. "You recover 20 Hit Points". */
+  heal?: { hp?: number; mp?: number };
+  inflict: StatusFx[];
+  cure: StatusFx[];
+}
+
+const STATUS_WORDS: Record<string, StatusKey> = {
+  slow: "slow", dazed: "dazed", weak: "weak", shaken: "shaken", enraged: "enraged", poisoned: "poisoned",
+};
+const NEGATIVE: StatusKey[] = ["slow", "dazed", "weak", "shaken", "enraged", "poisoned"];
+
+/** What a spell, skill or item does, read from its rules text: damage, recovery, status effects. */
+export function parseEffect(raw: string | undefined): Effect {
+  const out: Effect = { inflict: [], cure: [] };
+  if (!raw) return out;
+  const text = raw.replace(/\*+/g, "");
+  out.attack = parseOffense(text);
+
+  const heal: { hp?: number; mp?: number } = {};
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!/recovers?\b(?!\s+from)/i.test(sentence) || /HR|equal|half|twice/i.test(sentence)) continue; // needs a roll or a calculation
+    for (const m of sentence.matchAll(/(\d+)\s+(Hit|Mind)\s+Points/gi)) {
+      const n = parseInt(m[1], 10);
+      if (m[2].toLowerCase() === "hit") heal.hp = (heal.hp ?? 0) + n;
+      else heal.mp = (heal.mp ?? 0) + n;
+    }
+  }
+  if (heal.hp || heal.mp) out.heal = heal;
+
+  const add = (list: StatusFx[], status: StatusKey, auto: boolean) => {
+    if (!list.some((f) => f.status === status)) list.push({ status, auto });
+  };
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const cure = /\b(recovers?\s+from|removes?|cures?|ends?|no longer)\b/i.test(sentence);
+    // "If the target is hit / suffers damage" is already what a landed attack means, so it is not a real condition.
+    const plain = sentence.replace(/\b(if|when)\s+(the target|it|they)\s+(is hit|are hit|suffers? damage|takes? damage|is dealt damage)/gi, "");
+    const auto = !/\b(if|when|unless|may|might|can|must|chance|check|roll|only|instead|choose)\b/i.test(plain);
+    if (cure && /\b(all|every)\b[^.]{0,30}\b(status|negative)/i.test(sentence)) {
+      for (const s of NEGATIVE) add(out.cure, s, true);
+      continue;
+    }
+    const found = new Set<StatusKey>();
+    for (const m of sentence.matchAll(/\b(slow|dazed|weak|shaken|enraged|poisoned)\b/gi)) found.add(STATUS_WORDS[m[1].toLowerCase()]);
+    if (found.size === 0) continue;
+    if (cure) for (const s of found) add(out.cure, s, auto);
+    else if (/\b(becomes?|suffers?|inflicts?|afflicts?|afflicted|gets?|is|are|causes?|also)\b/i.test(sentence))
+      for (const s of found) add(out.inflict, s, auto);
+  }
+  return out;
 }
 
 /** Split **bold** markers into pieces for rendering. */

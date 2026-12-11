@@ -7,6 +7,7 @@ import {
   STATUS_ORDER,
   type Ability, type AttrKey, type Character,
   type DieSize,
+  type StatusKey,
 } from "./types";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter } from "./storage";
@@ -21,8 +22,8 @@ import { RollCard } from "./RollLog";
 import { ACTION_POPOVER_ID, setPicking } from "./actionMenu";
 import { ElementIcon } from "./elements";
 import { StatusIcon } from "./statusIcons";
-import { computeOutcome, maxTargets, type Outcome } from "./targeting";
-import { loadDescriptions, parseOffense } from "./descriptions";
+import { computeOutcome, maxTargets, type ManualFx, type Outcome } from "./targeting";
+import { loadDescriptions, parseEffect, type Effect, type StatusFx } from "./descriptions";
 
 type Affinity = "none" | "resist" | "vuln" | "immune" | "absorb";
 const AFFINITY_LABEL: Record<Affinity, string> = {
@@ -39,9 +40,44 @@ interface Plan {
   attrs: [AttrKey, AttrKey];
   modifier: number;
   max: number;
-  opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean };
+  opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean; inflict?: StatusFx[] };
   cost?: Ability;
+  /** Heal / buff / cleanse: no dice, the effect is applied straight to the chosen targets. */
+  support?: { heal?: { hp?: number; mp?: number }; inflict: StatusFx[]; cure: StatusFx[] };
 }
+
+/** What an ability does, from its saved cast data and its rules text. */
+interface Resolved {
+  attack?: { a1: AttrKey; a2: AttrKey; dmg?: number; type?: string; ignores?: boolean };
+  heal?: { hp?: number; mp?: number };
+  inflict: StatusFx[];
+  cure: StatusFx[];
+}
+interface SupportOut {
+  id: string;
+  name: string;
+  notes: string[];
+  manual: ManualFx[];
+  failed?: boolean;
+}
+const mergeFx = (a: Ability, f?: Effect): Resolved => {
+  const found = f?.attack;
+  let attack: Resolved["attack"];
+  if (a.cast) {
+    attack = {
+      a1: a.cast.a1,
+      a2: a.cast.a2,
+      dmg: a.cast.dmg ?? found?.dmg,
+      type: a.cast.type ?? found?.type,
+      ignores: a.cast.ignoresResist || found?.ignoresResist,
+    };
+  } else if (a.src === "spell" && found?.certain) {
+    attack = { a1: "ins", a2: "wlp", dmg: found.dmg, type: found.type, ignores: found.ignoresResist };
+  }
+  return { attack, heal: f?.heal, inflict: f?.inflict ?? [], cure: f?.cure ?? [] };
+};
+/** Spells always act; skills and items only when they cost something (otherwise they are passive text). */
+const isActive = (a: Ability) => a.src === "spell" || a.mp > 0 || a.ip > 0;
 
 type Menu = "root" | "attack" | "spell" | "skill" | "item" | "check";
 type Cmd = { el?: string; key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
@@ -83,6 +119,32 @@ function Icon({ name }: { name: keyof typeof PATHS }) {
   );
 }
 
+function ManualButtons({
+  id,
+  list,
+  done,
+  off,
+  onApply,
+}: {
+  id: string;
+  list: ManualFx[];
+  done: string[];
+  off: boolean;
+  onApply: (id: string, f: ManualFx) => void;
+}) {
+  const todo = list.filter((f) => !done.includes(`${id}:${f.status}:${f.add}`));
+  if (todo.length === 0) return null;
+  return (
+    <span className="fp-row">
+      {todo.map((f) => (
+        <button key={`${f.status}:${f.add}`} disabled={off} onClick={() => onApply(id, f)} title="ข้อความสเปลระบุเงื่อนไข ให้ผู้เล่นยืนยันเอง">
+          {f.add ? "ติด" : "รักษา"} {STATUS_LABEL[f.status]}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 export default function ActionApp() {
   const ready = useObrReady();
   const sceneReady = useSceneReady(ready);
@@ -109,6 +171,11 @@ export default function ActionApp() {
   const [plan, setPlan] = useState<Plan>();
   const [picks, setPicks] = useState<string[]>([]);
   const [volley, setVolley] = useState<Outcome[]>();
+  const [fx, setFx] = useState<Record<string, Effect>>({});
+  const [support, setSupport] = useState<SupportOut[]>();
+  const [manualDone, setManualDone] = useState<string[]>([]);
+  const inflictRef = useRef<StatusFx[]>([]);
+  const casting = useRef(false);
   const volleyRef = useRef<{ ids: string[]; applied: Outcome[] } | undefined>();
   const fireRef = useRef<(ids: string[]) => void>();
   const damageBase = useRef<number | undefined>();
@@ -152,6 +219,24 @@ export default function ActionApp() {
   // A newly chosen target (or a new roll) pre-fills Defense, or Magic Defense after a spell.
   const tokensRef = useRef(tokens);
   tokensRef.current = tokens;
+
+  // Read every spell / skill / item description ahead of time so the menu can show what each one does.
+  const descList = (token?.character.abilities ?? []).map((a) => a.desc ?? "").filter(Boolean).join("|");
+  useEffect(() => {
+    if (!descList) return;
+    let live = true;
+    loadDescriptions(descList.split("|")).then((texts) => {
+      if (!live) return;
+      const next: Record<string, Effect> = {};
+      for (const a of tokensRef.current.find((x) => x.id === itemId)?.character.abilities ?? []) {
+        if (a.desc && texts[a.desc]) next[a.id] = parseEffect(texts[a.desc]);
+      }
+      setFx(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [descList]);
   const lastId = last?.id;
   useEffect(() => {
     const t = tokensRef.current.find((x) => x.id === target);
@@ -194,7 +279,9 @@ export default function ActionApp() {
   useEffect(() => {
     if (!plan) return;
     return OBR.player.onChange((p) => {
-      const ids = (p.selection ?? []).filter((id) => id !== itemId && tokensRef.current.some((t) => t.id === id));
+      const ids = (p.selection ?? []).filter(
+        (id) => (plan.support || id !== itemId) && tokensRef.current.some((t) => t.id === id)
+      );
       if (ids.length === 0) return;
       setPicks((prev) => {
         const next = [...prev];
@@ -249,7 +336,7 @@ export default function ActionApp() {
     label: string,
     attrs: [AttrKey, AttrKey],
     modifier: number,
-    opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean; targets?: string[]; dl?: number } = {}
+    opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean; targets?: string[]; dl?: number; inflict?: StatusFx[] } = {}
   ) => {
     if (busy || !editable) return;
     const dieSizes: [DieSize, DieSize] = [sizes[attrs[0]], sizes[attrs[1]]];
@@ -260,7 +347,10 @@ export default function ActionApp() {
       () => queue.shift() ?? 1
     );
     volleyRef.current = opts.targets?.length ? { ids: opts.targets, applied: [] } : undefined;
+    inflictRef.current = opts.inflict ?? [];
     setVolley(undefined);
+    setSupport(undefined);
+    setManualDone([]);
     damageBase.current = opts.base;
     damageType.current = opts.dtype;
     magicRoll.current = !!opts.magic;
@@ -287,6 +377,21 @@ export default function ActionApp() {
       const o = computeOutcome(entry, id, t.character, flags);
       try {
         await updateCharacter(id, (n) => {
+          // Give back statuses the earlier result added, then apply the ones this result earns.
+          if (prev) for (const st of prev.added ?? []) n.statuses[st] = false;
+          const added: StatusKey[] = [];
+          const manual: ManualFx[] = [];
+          if (o.hit) {
+            for (const f of inflictRef.current) {
+              if (n.statuses[f.status]) continue;
+              if (f.auto) {
+                n.statuses[f.status] = true;
+                added.push(f.status);
+              } else manual.push({ status: f.status, add: true });
+            }
+          }
+          o.added = added;
+          o.manual = manual;
           const start = n.hp.current;
           if (prev && !prev.failed) n.hp.current = Math.min(n.hp.max, Math.max(0, n.hp.current + prev.delta));
           const base = n.hp.current;
@@ -303,13 +408,17 @@ export default function ActionApp() {
     v.applied = outs;
     setVolley(outs);
     const text = outs
-      .map((o) => (!o.hit ? `${o.name}: พลาด` : o.delta < 0 ? `${o.name}: ฟื้น ${-o.delta}` : `${o.name}: -${o.delta} HP`))
+      .map((o) => {
+        const st = o.added?.length ? ` +${o.added.map((k) => STATUS_LABEL[k]).join("/")}` : "";
+        return (!o.hit ? `${o.name}: พลาด` : o.delta < 0 ? `${o.name}: ฟื้น ${-o.delta}` : `${o.name}: -${o.delta} HP`) + st;
+      })
       .join(" · ");
     OBR.notification.show(`${entry.char} ${entry.label.replace(/^โจมตี: /, "")} → ${text}`, "DEFAULT").catch(() => undefined);
   };
 
-  const begin = (p: Plan) => {
+  const begin = (p: Plan, auto?: string[]) => {
     if (busy || !editable) return;
+    if (auto) return void fire(auto, p);
     setPlan(p);
     setPicks([]);
     setPicking(true);
@@ -319,8 +428,8 @@ export default function ActionApp() {
     setPicks([]);
     setPicking(false);
   };
-  const fire = async (ids: string[]) => {
-    const p = plan;
+  const fire = async (ids: string[], given?: Plan) => {
+    const p = given ?? plan;
     if (!p || busy) return;
     setPlan(undefined);
     setPicks([]);
@@ -332,9 +441,70 @@ export default function ActionApp() {
         n.ip.current = Math.max(0, n.ip.current - a.ip);
       }).catch(() => undefined);
     }
+    if (p.support) return applySupport(p, ids);
     const only = ids.length === 1 ? tokensRef.current.find((t) => t.id === ids[0]) : undefined;
     const dl = only ? (p.opts.magic ? defenseOf(only.character).mdef : defenseOf(only.character).def) : undefined;
     await roll(p.label, p.attrs, p.modifier, { ...p.opts, targets: ids, dl });
+  };
+  // Heal / cleanse / buff: no dice, apply the effect to every chosen target.
+  const applySupport = async (p: Plan, ids: string[]) => {
+    const sup = p.support;
+    if (!sup) return;
+    const outs: SupportOut[] = [];
+    for (const id of ids) {
+      const t = tokensRef.current.find((x) => x.id === id);
+      if (!t) continue;
+      const o: SupportOut = { id, name: t.character.name, notes: [], manual: [] };
+      try {
+        await updateCharacter(id, (n) => {
+          const notes: string[] = [];
+          const manual: ManualFx[] = [];
+          if (sup.heal?.hp) {
+            const b = n.hp.current;
+            n.hp.current = Math.min(n.hp.max, b + sup.heal.hp);
+            notes.push(`ฟื้น HP ${b}→${n.hp.current}`);
+          }
+          if (sup.heal?.mp) {
+            const b = n.mp.current;
+            n.mp.current = Math.min(n.mp.max, b + sup.heal.mp);
+            notes.push(`ฟื้น MP ${b}→${n.mp.current}`);
+          }
+          for (const f of sup.cure) {
+            if (!n.statuses[f.status]) continue;
+            if (f.auto) {
+              n.statuses[f.status] = false;
+              notes.push(`หาย ${STATUS_LABEL[f.status]}`);
+            } else manual.push({ status: f.status, add: false });
+          }
+          for (const f of sup.inflict) {
+            if (n.statuses[f.status]) continue;
+            if (f.auto) {
+              n.statuses[f.status] = true;
+              notes.push(`ติด ${STATUS_LABEL[f.status]}`);
+            } else manual.push({ status: f.status, add: true });
+          }
+          o.notes = notes;
+          o.manual = manual;
+        });
+      } catch {
+        o.failed = true;
+      }
+      outs.push(o);
+    }
+    volleyRef.current = undefined;
+    setLast(undefined);
+    setVolley(undefined);
+    setManualDone([]);
+    setSupport(outs);
+    OBR.notification
+      .show(`${c.name} ใช้ ${p.label} → ${outs.map((o) => `${o.name}${o.notes.length ? `: ${o.notes.join(", ")}` : ""}`).join(" · ")}`, "DEFAULT")
+      .catch(() => undefined);
+  };
+
+  // A status change the rules text left to the player ("if...", "must fail a check"): one button per target.
+  const applyManual = async (id: string, f: ManualFx) => {
+    setManualDone((d) => [...d, `${id}:${f.status}:${f.add}`]);
+    await updateCharacter(id, (n) => void (n.statuses[f.status] = f.add)).catch(() => undefined);
   };
   fireRef.current = (ids) => void fire(ids);
 
@@ -439,36 +609,51 @@ export default function ActionApp() {
   };
 
   // Offensive spells: pay the cost, then roll the spell's own check (target's MDEF, magic precision bonus).
-  // The rules text is read from Fultimator's translations (cached) when the saved spell has no damage yet,
-  // which also makes spells imported before this fix work without importing again.
-  const casting = useRef(false);
-  const castSpell = async (a: Ability) => {
+  // Work out what an ability does (reading its rules text when it has not been loaded yet), then either
+  // roll an attack at chosen targets, apply a heal / status effect to them, or just spend the cost.
+  const resolveFx = async (a: Ability): Promise<Resolved> => {
+    let f = fx[a.id];
+    if (!f && a.desc) f = parseEffect((await loadDescriptions([a.desc]))[a.desc]);
+    return mergeFx(a, f);
+  };
+  const activate = async (a: Ability) => {
     if (!editable || busy || casting.current || lack(a)) return;
-    let cast = a.cast;
-    if (a.desc && (!cast || cast.dmg === undefined || !cast.type)) {
-      casting.current = true;
-      const text = (await loadDescriptions([a.desc]))[a.desc];
+    casting.current = true;
+    let r: Resolved;
+    try {
+      r = await resolveFx(a);
+    } finally {
       casting.current = false;
-      const found = parseOffense(text);
-      if (found && cast) {
-        cast = { ...cast, dmg: cast.dmg ?? found.dmg, type: cast.type ?? found.type, ignoresResist: cast.ignoresResist || found.ignoresResist };
-      } else if (found?.certain) {
-        cast = { a1: "ins", a2: "wlp", dmg: found.dmg, type: found.type, ignoresResist: found.ignoresResist };
+    }
+    if (r.attack) {
+      if (r.attack.dmg === undefined) {
+        OBR.notification.show(`${a.name}: ไม่พบดาเมจพื้นฐานของสเปลนี้ ใช้ HR+0`, "WARNING").catch(() => undefined);
       }
+      return begin({
+        label: a.name,
+        attrs: [r.attack.a1, r.attack.a2],
+        modifier: c.mods?.magicPrec ?? c.npc?.magic ?? 0,
+        max: maxTargets(a.note),
+        opts: { base: r.attack.dmg ?? 0, dtype: r.attack.type, magic: true, ignores: r.attack.ignores, inflict: r.inflict },
+        cost: a,
+      });
     }
-    // Not an attack spell (heal, buff...): just spend the cost.
-    if (!cast) return useAbility(a);
-    if (cast.dmg === undefined) {
-      OBR.notification.show(`${a.name}: ไม่พบดาเมจพื้นฐานของสเปลนี้ ใช้ HR+0`, "WARNING").catch(() => undefined);
+    if (isActive(a) && (r.heal || r.inflict.length > 0 || r.cure.length > 0)) {
+      const self = /^\s*(self|you)\b/i.test(a.note ?? "");
+      return begin(
+        {
+          label: a.name,
+          attrs: ["ins", "wlp"],
+          modifier: 0,
+          max: self ? 1 : maxTargets(a.note),
+          opts: {},
+          cost: a,
+          support: { heal: r.heal, inflict: r.inflict, cure: r.cure },
+        },
+        self ? [itemId] : undefined
+      );
     }
-    begin({
-      label: a.name,
-      attrs: [cast.a1, cast.a2],
-      modifier: c.mods?.magicPrec ?? c.npc?.magic ?? 0,
-      max: maxTargets(a.note),
-      opts: { base: cast.dmg ?? 0, dtype: cast.type, magic: true, ignores: cast.ignoresResist },
-      cost: a,
-    });
+    useAbility(a);
   };
 
   const guard = () => {
@@ -548,21 +733,32 @@ export default function ActionApp() {
   };
 
   const abilityCmds = (src: Ability[]): Cmd[] =>
-    src.map((a) => ({
-      key: a.id,
-      label: a.name,
-      el: a.cast?.type,
-      sub: a.cast
-        ? `${a.note ? `${a.note} · ` : ""}ทอย ${ATTR_LABEL[a.cast.a1]}+${ATTR_LABEL[a.cast.a2]}${a.cast.dmg !== undefined ? ` · HR+${a.cast.dmg}` : ""}`
-        : a.note,
-      off: lack(a),
-      cost: [
-        ...(a.mp > 0 ? ([["mp", `MP ${a.mp}`]] as [string, string][]) : []),
-        ...(a.ip > 0 ? ([["ip", `IP ${a.ip}`]] as [string, string][]) : []),
-        ...(a.mp === 0 && a.ip === 0 ? ([["free", "ฟรี"]] as [string, string][]) : []),
-      ],
-      run: () => (a.cast || a.src === "spell" ? castSpell(a) : useAbility(a)),
-    }));
+    src.map((a) => {
+      const r = mergeFx(a, fx[a.id]);
+      const bits: string[] = [];
+      if (r.attack) {
+        bits.push(`ทอย ${ATTR_LABEL[r.attack.a1]}+${ATTR_LABEL[r.attack.a2]}${r.attack.dmg !== undefined ? ` · HR+${r.attack.dmg}` : ""}`);
+      }
+      if (isActive(a)) {
+        if (!r.attack && r.heal?.hp) bits.push(`ฟื้น HP ${r.heal.hp}`);
+        if (!r.attack && r.heal?.mp) bits.push(`ฟื้น MP ${r.heal.mp}`);
+        if (r.inflict.length) bits.push(`ติด ${r.inflict.map((f) => STATUS_LABEL[f.status]).join("/")}`);
+        if (!r.attack && r.cure.length) bits.push(`รักษา ${r.cure.map((f) => STATUS_LABEL[f.status]).join("/")}`);
+      }
+      return {
+        key: a.id,
+        label: a.name,
+        el: r.attack?.type,
+        sub: [a.note, ...bits].filter(Boolean).join(" · ") || undefined,
+        off: lack(a),
+        cost: [
+          ...(a.mp > 0 ? ([["mp", `MP ${a.mp}`]] as [string, string][]) : []),
+          ...(a.ip > 0 ? ([["ip", `IP ${a.ip}`]] as [string, string][]) : []),
+          ...(a.mp === 0 && a.ip === 0 ? ([["free", "ฟรี"]] as [string, string][]) : []),
+        ],
+        run: () => void activate(a),
+      };
+    });
 
   let title = "";
   let cmds: Cmd[] = [];
@@ -691,11 +887,15 @@ export default function ActionApp() {
       {plan ? (
         <section className="sub-panel target-panel">
           <h3>
-            เลือกเป้าหมาย {picks.length}/{plan.max}
+            {plan.support ? "เลือกเป้าหมายที่จะใช้" : "เลือกเป้าหมาย"} {picks.length}/{plan.max}
           </h3>
           <p className="small muted">
             <ElementIcon type={plan.opts.dtype} size={16} /> {plan.label.replace(/^โจมตี: /, "")} · คลิกโทเค็นบนแผนที่
-            {plan.max > 1 ? ` ได้สูงสุด ${plan.max} ตัว (ครบแล้วทอยเอง หรือกดทอยก่อนก็ได้)` : " แล้วทอยทันที"}
+            {plan.max > 1
+              ? ` ได้สูงสุด ${plan.max} ตัว (ครบแล้ว${plan.support ? "ใช้" : "ทอย"}เอง หรือกดปุ่มก่อนก็ได้)`
+              : plan.support
+                ? " แล้วใช้ทันที"
+                : " แล้วทอยทันที"}
           </p>
           <ul className="plain target-list">
             {picks.map((id) => {
@@ -707,8 +907,8 @@ export default function ActionApp() {
                   <span>
                     ◎ {t.character.name}{" "}
                     <small>
-                      HP {t.character.hp.current}/{t.character.hp.max} · {plan.opts.magic ? "MDEF" : "DEF"}{" "}
-                      {plan.opts.magic ? d.mdef : d.def}
+                      HP {t.character.hp.current}/{t.character.hp.max}
+                      {!plan.support && ` · ${plan.opts.magic ? "MDEF" : "DEF"} ${plan.opts.magic ? d.mdef : d.def}`}
                     </small>
                   </span>
                   <button className="link" aria-label={`เอา ${t.character.name} ออก`} onClick={() => setPicks((p) => p.filter((x) => x !== id))}>
@@ -729,7 +929,7 @@ export default function ActionApp() {
               aria-label="เพิ่มเป้าหมายจากรายการ"
             >
               <option value="">— เพิ่มเป้าหมาย —</option>
-              {targets
+              {(plan.support ? tokens : targets)
                 .filter((t) => !picks.includes(t.id))
                 .map((t) => (
                   <option key={t.id} value={t.id}>
@@ -740,11 +940,18 @@ export default function ActionApp() {
           </details>
           <div className="fp-row">
             <button className="primary" disabled={picks.length === 0 || busy} onClick={() => fire(picks)}>
-              ทอยเลย ({picks.length} เป้า)
+              {plan.support ? "ใช้เลย" : "ทอยเลย"} ({picks.length} เป้า)
             </button>
-            <button disabled={busy} onClick={() => fire([])} title="ทอยโดยไม่หัก HP อัตโนมัติ ใช้ช่องตรวจโดน/พลาดเอง">
-              ไม่เลือกเป้า
-            </button>
+            {plan.support && !picks.includes(itemId) && (
+              <button disabled={busy || picks.length >= plan.max} onClick={() => setPicks((p) => [...p, itemId])}>
+                ตัวเอง
+              </button>
+            )}
+            {!plan.support && (
+              <button disabled={busy} onClick={() => fire([])} title="ทอยโดยไม่หัก HP อัตโนมัติ ใช้ช่องตรวจโดน/พลาดเอง">
+                ไม่เลือกเป้า
+              </button>
+            )}
           </div>
           <button className="link back" onClick={cancelPlan}>
             ◀ ยกเลิก (Esc)
@@ -855,6 +1062,23 @@ export default function ActionApp() {
         </section>
       )}
 
+      {support && (
+        <section className="sub-panel">
+          <h3>ผลต่อเป้าหมาย</h3>
+          <div className="fp-menu volley">
+            <ul className="plain">
+              {support.map((o) => (
+                <li key={o.id} className={o.failed ? "bad" : "hit"}>
+                  <b>{o.name}</b>
+                  <span>{o.failed ? "แก้ไม่ได้ (ห้องไม่อนุญาต?) ให้ GM แก้เอง" : o.notes.join(" · ") || "ไม่มีผลต่อเป้าหมายนี้"}</span>
+                  <ManualButtons id={o.id} list={o.manual} done={manualDone} off={off} onApply={applyManual} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
       {last && (
         <section className="sub-panel">
           <h3>ผลล่าสุด</h3>
@@ -880,6 +1104,8 @@ export default function ActionApp() {
                                 ? `โดน ดาเมจ ${o.delta}${o.aff === "rs" ? " (ต้านทาน)" : o.aff === "vu" ? " (อ่อนแอ ×2)" : ""} · HP ${o.hpBefore}→${o.hpAfter}`
                                 : "โดน"}
                     </span>
+                    {(o.added?.length ?? 0) > 0 && <span className="small">ติด {o.added!.map((k) => STATUS_LABEL[k]).join(", ")}</span>}
+                    <ManualButtons id={o.id} list={o.manual ?? []} done={manualDone} off={off} onApply={applyManual} />
                   </li>
                 ))}
               </ul>
