@@ -11,3 +11,7 @@ distributed under GPL-3.0 as well (see `LICENSE`). If you publish a build, make 
 ## Rules text
 No rulebook text or artwork is included. Skill and spell descriptions are read at run time from
 Fultimator's public translation file and are the property of their respective owners.
+
+## Icons (public/icons)
+
+Element, status and buff icons were supplied by the project owner and are not part of the GPL-3.0 sample files above. The owner is responsible for having the rights to distribute them.
