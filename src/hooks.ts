@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import OBR from "@owlbear-rodeo/sdk";
+import OBR, { type Image } from "@owlbear-rodeo/sdk";
 import { METADATA_KEY } from "./types";
 import { toToken, type CharacterToken, type PlayerInfo } from "./storage";
 
@@ -102,4 +102,47 @@ export function useParty(enabled: boolean): { id: string; name: string }[] {
     };
   }, [enabled]);
   return players;
+}
+
+/** Role (GM / PLAYER) of every player in the room, by player id. */
+export function useRoles(enabled: boolean): Record<string, string> {
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    const load = () =>
+      OBR.party
+        .getPlayers()
+        .then((ps) => setRoles(Object.fromEntries(ps.map((p) => [p.id, p.role]))))
+        .catch(() => undefined);
+    load();
+    return OBR.party.onChange(load);
+  }, [enabled]);
+  return roles;
+}
+
+/** Picture of every character token (the token's own image), by item id. */
+export function usePortraits(enabled: boolean): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    const pick = (items: { id: string; type: string; metadata: Record<string, unknown> }[]) => {
+      const next: Record<string, string> = {};
+      for (const i of items) {
+        if (i.type === "IMAGE" && METADATA_KEY in i.metadata) next[i.id] = (i as unknown as Image).image.url;
+      }
+      setUrls((old) => {
+        const a = Object.keys(old);
+        const b = Object.keys(next);
+        return a.length === b.length && b.every((k) => old[k] === next[k]) ? old : next;
+      });
+    };
+    let cancelled = false;
+    OBR.scene.items.getItems((item) => METADATA_KEY in item.metadata).then((items) => !cancelled && pick(items));
+    const off = OBR.scene.items.onChange((items) => pick(items));
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, [enabled]);
+  return urls;
 }

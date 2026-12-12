@@ -166,6 +166,10 @@ export interface Character {
   affinities?: Partial<Record<string, "vu" | "rs" | "im" | "ab">>;
   /** Set when this character has taken its turn in the given conflict round. */
   turn?: { round: number; at: number; n?: number };
+  /** Guard action: Resistance to all damage types until the start of the next turn (see guardActive). */
+  guard?: { round: number };
+  /** The player chose to Surrender at 0 HP: +2 Fabula Points taken, wakes up at the start of the next scene. */
+  surrendered?: boolean;
   /** Turns per conflict round (elite 2, champion N); default 1. */
   turns?: number;
   /** OBR player id of the owner (set at import time). */

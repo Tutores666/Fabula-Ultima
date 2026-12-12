@@ -6,6 +6,7 @@ import { updateCharacter, type CharacterToken } from "./storage";
 
 export const COMBAT_KEY = "com.fabula-ultima.unofficial/combat";
 export const TRACKER_POPOVER_ID = "com.fabula-ultima.unofficial/tracker";
+export const PARTY_POPOVER_ID = "com.fabula-ultima.unofficial/party";
 
 export type Side = "pc" | "npc";
 
@@ -18,9 +19,11 @@ export interface CombatState {
   sides: Record<string, Side | "out">;
   /** Outcome of the latest Initiative Group Check, shown in the tracker. */
   init?: InitResult;
+  /** Start the next round by itself once everybody has taken their turns (on unless the GM turns it off). */
+  autoRound: boolean;
 }
 
-export const emptyCombat = (): CombatState => ({ active: false, round: 1, first: "pc", sides: {} });
+export const emptyCombat = (): CombatState => ({ active: false, round: 1, first: "pc", sides: {}, autoRound: true });
 
 export function readCombat(meta: Record<string, unknown>): CombatState {
   const v = meta[COMBAT_KEY] as Partial<CombatState> | undefined;
@@ -30,6 +33,7 @@ export function readCombat(meta: Record<string, unknown>): CombatState {
     round: typeof v.round === "number" && v.round >= 1 ? Math.floor(v.round) : 1,
     first: v.first === "npc" ? "npc" : "pc",
     sides: v.sides && typeof v.sides === "object" ? (v.sides as CombatState["sides"]) : {},
+    autoRound: v.autoRound !== false,
     init: v.init && typeof v.init === "object" && Array.isArray(v.init.rolls) ? v.init : undefined,
   };
 }
@@ -64,7 +68,10 @@ export function turnsPerRound(c: Character): number {
 
 export async function startCombat(tokens: CharacterToken[]): Promise<void> {
   // Clear leftovers from an earlier conflict so nobody starts the first round marked as done.
-  await Promise.all(tokens.map((t) => updateCharacter(t.id, (n: Character) => void delete n.turn)));
+  await Promise.all(tokens.map((t) => updateCharacter(t.id, (n: Character) => {
+    delete n.turn;
+    delete n.guard;
+  })));
   await setCombat({ ...emptyCombat(), active: true });
 }
 
@@ -78,6 +85,8 @@ export interface Member {
   /** Turns per round (elite 2, champion N, everyone else 1) and how many it has taken so far. */
   total: number;
   taken: number;
+  /** At 0 HP: out of the conflict, takes no further turns. */
+  down: boolean;
 }
 
 /**
@@ -112,7 +121,7 @@ export function watchTracker(): void {
         await OBR.popover.open({
           id: TRACKER_POPOVER_ID,
           url: `${window.location.origin}/tracker.html`,
-          width: 520,
+          width: 760,
           height: 170,
           hidePaper: true,
           disableClickAway: true,
@@ -121,9 +130,23 @@ export function watchTracker(): void {
           anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
           transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
         });
+        // Party status panel on the right edge, like the party window of a console JRPG.
+        await OBR.popover.open({
+          id: PARTY_POPOVER_ID,
+          url: `${window.location.origin}/party.html`,
+          width: 270,
+          height: 120,
+          hidePaper: true,
+          disableClickAway: true,
+          anchorReference: "POSITION",
+          anchorPosition: { left: Math.round(width) - 6, top: Math.round((await OBR.viewport.getHeight()) / 2) },
+          anchorOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
+          transformOrigin: { horizontal: "RIGHT", vertical: "CENTER" },
+        });
       } else if (!active && open) {
         open = false;
         await OBR.popover.close(TRACKER_POPOVER_ID);
+        await OBR.popover.close(PARTY_POPOVER_ID);
       }
     } catch {
       open = false;

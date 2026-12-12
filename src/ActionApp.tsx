@@ -11,7 +11,8 @@ import {
 } from "./types";
 import { useCharacters, useObrReady, usePlayer, useSceneReady } from "./hooks";
 import { canEdit, updateCharacter } from "./storage";
-import { affinityOf, bondStrength, defenseOf, effectiveSizes, runCheck, secureRng, type CheckResult } from "./rules";
+import { affinityOf, bondStrength, defenseOf, effectiveSizes, guardActive, opposedBonus, runCheck, secureRng, withGuard, type CheckResult } from "./rules";
+import { useCombat } from "./combat";
 import { makeEntry, pushRoll, type RollEntry } from "./rolls";
 import { sendRoll } from "./broadcast";
 import { throwDice } from "./dice/physics";
@@ -24,126 +25,12 @@ import { ElementIcon } from "./elements";
 import { StatusIcon } from "./statusIcons";
 import { computeOutcome, maxTargets, type ManualFx, type Outcome } from "./targeting";
 import { loadDescriptions, parseEffect, type Effect, type StatusFx } from "./descriptions";
+import { AFFINITY_LABEL, isActive, mergeFx, type Affinity, type Cmd, type Menu, type Plan, type Resolved, type SupportOut } from "./action/model";
+import { Gauge, Icon, ManualButtons } from "./action/parts";
 
-type Affinity = "none" | "resist" | "vuln" | "immune" | "absorb";
-const AFFINITY_LABEL: Record<Affinity, string> = {
-  none: "ปกติ",
-  resist: "ต้านทาน (ดาเมจครึ่งเดียว)",
-  vuln: "อ่อนแอ (ดาเมจ 2 เท่า)",
-  immune: "ภูมิคุ้มกัน (ไม่เสีย HP)",
-  absorb: "ดูดซับ (ฟื้น HP เท่าดาเมจ)",
-};
-
-/** An attack or spell waiting for the player to click its targets on the map. */
-interface Plan {
-  label: string;
-  attrs: [AttrKey, AttrKey];
-  modifier: number;
-  max: number;
-  opts: { base?: number; dtype?: string; magic?: boolean; ignores?: boolean; inflict?: StatusFx[] };
-  cost?: Ability;
-  /** Heal / buff / cleanse: no dice, the effect is applied straight to the chosen targets. */
-  support?: { heal?: { hp?: number; mp?: number }; inflict: StatusFx[]; cure: StatusFx[] };
-}
-
-/** What an ability does, from its saved cast data and its rules text. */
-interface Resolved {
-  attack?: { a1: AttrKey; a2: AttrKey; dmg?: number; type?: string; ignores?: boolean };
-  heal?: { hp?: number; mp?: number };
-  inflict: StatusFx[];
-  cure: StatusFx[];
-}
-interface SupportOut {
-  id: string;
-  name: string;
-  notes: string[];
-  manual: ManualFx[];
-  failed?: boolean;
-}
-const mergeFx = (a: Ability, f?: Effect): Resolved => {
-  const found = f?.attack;
-  let attack: Resolved["attack"];
-  if (a.cast) {
-    attack = {
-      a1: a.cast.a1,
-      a2: a.cast.a2,
-      dmg: a.cast.dmg ?? found?.dmg,
-      type: a.cast.type ?? found?.type,
-      ignores: a.cast.ignoresResist || found?.ignoresResist,
-    };
-  } else if (a.src === "spell" && found?.certain) {
-    attack = { a1: "ins", a2: "wlp", dmg: found.dmg, type: found.type, ignores: found.ignoresResist };
-  }
-  return { attack, heal: f?.heal, inflict: f?.inflict ?? [], cure: f?.cure ?? [] };
-};
-/** Spells always act; skills and items only when they cost something (otherwise they are passive text). */
-const isActive = (a: Ability) => a.src === "spell" || a.mp > 0 || a.ip > 0;
-
-type Menu = "root" | "attack" | "spell" | "skill" | "item" | "check";
-type Cmd = { el?: string; key: string; label: string; sub?: string; cost?: [string, string][]; off?: string; run: () => void };
 
 const itemId = new URLSearchParams(window.location.search).get("item") ?? "";
 const close = () => OBR.popover.close(ACTION_POPOVER_ID).catch(() => undefined);
-
-function Gauge({ kind, label, cur, max }: { kind: "hp" | "mp" | "ip"; label: string; cur: number; max: number }) {
-  const pct = max > 0 ? Math.min(100, Math.round((cur / max) * 100)) : 0;
-  return (
-    <div className={`resource ${kind}`}>
-      <div className="resource-top">
-        <span className="resource-label">{label}</span>
-        <span className="resource-values">
-          {cur}/{max}
-        </span>
-      </div>
-      <span className="bar" aria-hidden>
-        <span className="bar-fill" style={{ width: `${pct}%` }} />
-      </span>
-    </div>
-  );
-}
-
-const PATHS: Record<string, string> = {
-  sword: "M19 3l2 2-9.5 9.5-2-2L19 3zM8 13l3 3-3.5 3.5L6 21l-1-1 1.5-1.5L5 17z",
-  spell: "M11 2l2.3 6.700L20 11l-6.7 2.300L11 20l-2.3-6.700L2 11l6.7-2.300zM19 3l.9 2.100L22 6l-2.1.9L19 9l-.9-2.100L16 6l2.1-.9z",
-  skill: "M4 20c6-1 10-5 11-10l2 1-1 4 5-2c-2 5-8 8-17 7zM15 4l5 2-3 4z",
-  dice: "M12 2l9 5v10l-9 5-9-5V7l9-5zm0 5.500L7.3 15.500h9.400L12 7.500z",
-  bag: "M9 2h6v2h-1v4.200l4.6 8.100A2.4 2.4 0 0116.5 20h-9a2.4 2.4 0 01-2.1-3.700L10 8.200V4H9V2zM8.2 15h7.600l-2.3-4h-3z",
-  shield: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5l8-3z",
-};
-
-function Icon({ name }: { name: keyof typeof PATHS }) {
-  return (
-    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden fill="currentColor" fillRule="evenodd">
-      <path d={PATHS[name]} />
-    </svg>
-  );
-}
-
-function ManualButtons({
-  id,
-  list,
-  done,
-  off,
-  onApply,
-}: {
-  id: string;
-  list: ManualFx[];
-  done: string[];
-  off: boolean;
-  onApply: (id: string, f: ManualFx) => void;
-}) {
-  const todo = list.filter((f) => !done.includes(`${id}:${f.status}:${f.add}`));
-  if (todo.length === 0) return null;
-  return (
-    <span className="fp-row">
-      {todo.map((f) => (
-        <button key={`${f.status}:${f.add}`} disabled={off} onClick={() => onApply(id, f)} title="ข้อความสเปลระบุเงื่อนไข ให้ผู้เล่นยืนยันเอง">
-          {f.add ? "ติด" : "รักษา"} {STATUS_LABEL[f.status]}
-        </button>
-      ))}
-    </span>
-  );
-}
 
 export default function ActionApp() {
   const ready = useObrReady();
@@ -155,6 +42,7 @@ export default function ActionApp() {
   const [a1, setA1] = useState<AttrKey>("dex");
   const [a2, setA2] = useState<AttrKey>("ins");
   const [mod, setMod] = useState("0");
+  const [opposed, setOpposed] = useState(false);
   const [last, setLast] = useState<RollEntry>();
   const [busy, setBusy] = useState(false);
   const [claimed, setClaimed] = useState(false);
@@ -217,6 +105,10 @@ export default function ActionApp() {
   }, [ready]);
 
   // A newly chosen target (or a new roll) pre-fills Defense, or Magic Defense after a spell.
+  const combat = useCombat(ready && sceneReady);
+  const roundRef = useRef(combat.round);
+  // Outside a conflict there is no round: 0 never matches a Guard, so Guard only counts during a conflict.
+  roundRef.current = combat.active ? combat.round : 0;
   const tokensRef = useRef(tokens);
   tokensRef.current = tokens;
 
@@ -249,7 +141,8 @@ export default function ActionApp() {
   useEffect(() => {
     const t = tokensRef.current.find((x) => x.id === target);
     const code = t ? affinityOf(t.character, damageType.current) : undefined;
-    setAffinity(code === "vu" ? "vuln" : code === "rs" ? "resist" : code === "im" ? "immune" : code === "ab" ? "absorb" : "none");
+    const base: Affinity = code === "vu" ? "vuln" : code === "rs" ? "resist" : code === "im" ? "immune" : code === "ab" ? "absorb" : "none";
+    setAffinity(t && guardActive(t.character, roundRef.current) ? withGuard(base) : base);
   }, [target, lastId]);
 
   // Click-to-target: while picking, the next token the player selects on the map becomes the target.
@@ -657,6 +550,7 @@ export default function ActionApp() {
 
   const guard = () => {
     if (!editable) return;
+    if (roundRef.current > 0) updateCharacter(itemId, (n) => void (n.guard = { round: roundRef.current })).catch(() => undefined);
     OBR.notification
       .show(`${c.name} ใช้ Guard: ต้านทานดาเมจทุกประเภท, +2 ผล Opposed Check, คุ้มกันเป้าหมายจากการโจมตีระยะประชิดได้ 1 ตัว (จนถึงต้นเทิร์นหน้า)`, "DEFAULT").catch(() => undefined);
     close();
@@ -787,6 +681,8 @@ export default function ActionApp() {
     title = "เช็ก";
   }
   const off = busy || !editable;
+  const guardBonus = opposedBonus(c, roundRef.current);
+  const guarding = guardActive(c, roundRef.current);
 
   return (
     <main className="app action" onKeyDown={onKey} ref={setRootEl}>
@@ -985,9 +881,12 @@ export default function ActionApp() {
               <kbd>C</kbd>
             </button>
           </div>
-          <button className="defend-bar" disabled={off} onClick={guard}>
+          <button className={`defend-bar${guarding ? " on" : ""}`} disabled={off} onClick={guard} aria-pressed={guarding}>
             <span className="d-icon"><Icon name="shield" /></span>
-            <span>ป้องกัน (Guard)</span>
+            <span className="d-text">
+              <b>{guarding ? "กำลัง Guard อยู่" : "ป้องกัน (Guard)"}</b>
+              <small>ต้านทานทุกดาเมจ · +2 Opposed Check</small>
+            </span>
             <kbd>D</kbd>
           </button>
         </div>
@@ -1016,7 +915,18 @@ export default function ActionApp() {
                 โบนัส/โทษ
                 <input className="text-input" inputMode="numeric" value={mod} onChange={(e) => setMod(e.target.value)} />
               </label>
-              <button className="primary" disabled={off} onClick={() => roll("Check", [a1, a2], toInt(mod))}>
+              <label className="field check-opt">
+                <input type="checkbox" checked={opposed} onChange={(e) => setOpposed(e.target.checked)} />
+                Opposed Check (เทียบผลกับคู่ต่อสู้)
+                {opposed && guardBonus > 0 && <span className="muted small"> · Guard +{guardBonus}</span>}
+              </label>
+              <button
+                className="primary"
+                disabled={off}
+                onClick={() =>
+                  roll(opposed ? (guardBonus > 0 ? `Opposed Check (Guard +${guardBonus})` : "Opposed Check") : "Check", [a1, a2], toInt(mod) + (opposed ? guardBonus : 0))
+                }
+              >
                 ทอย {ATTR_LABEL[a1]} + {ATTR_LABEL[a2]}
               </button>
             </div>

@@ -169,3 +169,62 @@ export function affinityOf(c: Character, damageType?: string): "vu" | "rs" | "im
 /** Bond strength = number of emotions in the bond (1-3). Feelings are free text, so count separators. */
 export const bondStrength = (feelings: string): number =>
   Math.min(3, Math.max(1, feelings.split(/[,/;·&+]|\s{2,}/).filter((t) => t.trim()).length));
+
+/** Resting (core rulebook, "The Effects of Resting"): full HP and MP, and every status effect is cleared. */
+export function rest(c: Character): void {
+  c.hp.current = c.hp.max;
+  c.mp.current = c.mp.max;
+  for (const k of Object.keys(c.statuses) as (keyof Character["statuses"])[]) c.statuses[k] = false;
+  delete c.surrendered;
+  delete c.guard;
+}
+
+/** Crisis score: half of maximum HP, rounded down. */
+export const crisisScore = (c: Character): number => Math.floor(c.hp.max / 2);
+
+/**
+ * Surrender (core rulebook): a hero at 0 HP who gives up immediately gains 2 Fabula Points. Returns false
+ * when the hero is still standing or has already surrendered.
+ */
+export function surrender(c: Character): boolean {
+  if (c.hp.current > 0 || c.surrendered) return false;
+  c.fabulaPoints += 2;
+  c.surrendered = true;
+  return true;
+}
+
+/** At the start of the next scene a hero who surrendered wakes up with HP equal to their Crisis score. */
+export function wakeUp(c: Character): boolean {
+  if (!c.surrendered) return false;
+  c.hp.current = Math.min(c.hp.max, Math.max(c.hp.current, crisisScore(c)));
+  delete c.surrendered;
+  return true;
+}
+
+/** A hero at 0 HP is out of the conflict (they Surrender); an adversary at 0 HP is defeated. */
+export const isDown = (c: Character): boolean => c.hp.current <= 0;
+
+export type AffinityName = "none" | "resist" | "vuln" | "immune" | "absorb";
+
+/**
+ * Guard grants Resistance to every damage type. Affinities combine as in the rulebook: Resistance cancels
+ * Vulnerability, while Immunity and Absorption supersede it.
+ */
+export function withGuard(a: AffinityName): AffinityName {
+  if (a === "vuln") return "none";
+  if (a === "none") return "resist";
+  return a;
+}
+
+/**
+ * A creature that used Guard in `guard.round` stays guarded until the start of its next turn: the rest of that
+ * round, and the following round until it takes its turn (the tracker marks a turn as taken when it ends).
+ */
+export function guardActive(c: Character, round: number): boolean {
+  if (!c.guard) return false;
+  if (round === c.guard.round) return true;
+  return round === c.guard.round + 1 && c.turn?.round !== round;
+}
+
+/** Guard gives +2 to Opposed Checks until the start of the next turn (core rulebook, Guard action). */
+export const opposedBonus = (c: Character, round: number): number => (guardActive(c, round) ? 2 : 0);

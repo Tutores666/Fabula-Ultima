@@ -1,11 +1,60 @@
 import OBR, { buildShape, buildText, type Image, type Item } from "@owlbear-rodeo/sdk";
 import { toToken } from "./storage";
 import { barsEnabled } from "./settings";
+import { readCombat } from "./combat";
+import { guardActive } from "./rules";
 
 const MARK = "com.fabula-ultima.unofficial/token-bar";
 const OK = "#7ee787";
 const CRISIS = "#ff6b7d";
 const DAMAGE_MS = 1700;
+const GUARD = "#4aa8ff";
+const guardIds = (id: string) => [`${id}:fu-guard-glow`, `${id}:fu-guard-ring`, `${id}:fu-guard-label`];
+
+/** One-shot shockwave ring when a character starts guarding: grows and fades over ~0.6 s. */
+function guardBurst(id: string, x: number, y: number, w: number): void {
+  const bid = `${id}:fu-guard-burst`;
+  const burst = buildShape()
+    .id(bid)
+    .shapeType("CIRCLE")
+    .position({ x, y })
+    .width(w * 0.8)
+    .height(w * 0.8)
+    .fillOpacity(0)
+    .strokeColor("#bfe3ff")
+    .strokeWidth(6)
+    .strokeOpacity(1)
+    .layer("ATTACHMENT")
+    .locked(true)
+    .disableHit(true)
+    .metadata({ [MARK]: true })
+    .build();
+  OBR.scene.local
+    .addItems([burst])
+    .then(() => {
+      let step = 0;
+      const timer = window.setInterval(() => {
+        step += 1;
+        if (step > 8) {
+          window.clearInterval(timer);
+          OBR.scene.local.deleteItems([bid]).catch(() => undefined);
+          return;
+        }
+        const k = step / 8;
+        OBR.scene.local
+          .updateItems([bid], (items) => {
+            for (const it of items) {
+              if (it.type !== "SHAPE") continue;
+              it.width = w * (0.8 + 0.9 * k);
+              it.height = w * (0.8 + 0.9 * k);
+              it.style.strokeOpacity = 1 - k;
+            }
+          })
+          .catch(() => undefined);
+      }, 70);
+    })
+    .catch(() => undefined);
+}
 
 interface Snap {
   sig: string;
@@ -21,6 +70,8 @@ const barIds = (id: string) => [`${id}:fu-bg`, `${id}:fu-fill`];
  */
 export function watchTokenBars(): void {
   const snaps = new Map<string, Snap>();
+  const guards = new Map<string, string>();
+  let started = false;
   let busy = false;
   let again = false;
 
@@ -33,13 +84,16 @@ export function watchTokenBars(): void {
     try {
       if (!(await OBR.scene.isReady())) {
         snaps.clear();
+        guards.clear();
+        started = false;
         return;
       }
-      const [items, dpi, role, myId] = await Promise.all([
+      const [items, dpi, role, myId, meta] = await Promise.all([
         OBR.scene.items.getItems(),
         OBR.scene.grid.getDpi(),
         OBR.player.getRole(),
         OBR.player.getId(),
+        OBR.scene.getMetadata(),
       ]);
       const wanted = new Map<string, { item: Item; hp: number; max: number; w: number }>();
       if (barsEnabled()) {
@@ -55,6 +109,76 @@ export function watchTokenBars(): void {
       const remove: string[] = [];
       const add: Item[] = [];
       const gone: string[] = [];
+
+      // Guard aura: visible to everyone (it is public information), only while a conflict is running.
+      const combat = readCombat(meta);
+      const round = combat.active ? combat.round : 0;
+      const guarded = new Map<string, { item: Item; w: number }>();
+      for (const item of items) {
+        const t = toToken(item);
+        if (!t || t.character.hp.current <= 0 || !guardActive(t.character, round)) continue;
+        const img = item.type === "IMAGE" ? (item as Image) : undefined;
+        const w = img ? img.image.width * (dpi / img.grid.dpi) * Math.abs(img.scale.x) : dpi;
+        guarded.set(item.id, { item, w: Math.round(w) });
+      }
+      for (const id of [...guards.keys()]) {
+        if (!guarded.has(id)) {
+          remove.push(...guardIds(id));
+          guards.delete(id);
+        }
+      }
+      for (const [id, v] of guarded) {
+        const sig = String(v.w);
+        const prev = guards.get(id);
+        if (prev === sig) continue;
+        if (prev !== undefined) remove.push(...guardIds(id));
+        const { x, y } = v.item.position;
+        const ring = <T extends ReturnType<typeof buildShape>>(b: T, d: number) =>
+          b
+            .shapeType("CIRCLE")
+            .position({ x, y })
+            .width(d)
+            .height(d)
+            .attachedTo(id)
+            .layer("ATTACHMENT")
+            .locked(true)
+            .disableHit(true)
+            .disableAttachmentBehavior(["ROTATION", "SCALE"])
+            .metadata({ [MARK]: true });
+        add.push(
+          ring(buildShape(), v.w * 1.12).id(`${id}:fu-guard-glow`).fillColor(GUARD).fillOpacity(0.18).strokeWidth(0).build(),
+          ring(buildShape(), v.w * 1.02)
+            .id(`${id}:fu-guard-ring`)
+            .fillOpacity(0)
+            .strokeColor(GUARD)
+            .strokeOpacity(0.95)
+            .strokeWidth(Math.max(4, Math.round(dpi * 0.06)))
+            .strokeDash([Math.round(dpi * 0.18), Math.round(dpi * 0.08)])
+            .build(),
+          buildText()
+            .id(`${id}:fu-guard-label`)
+            .plainText("GUARD")
+            .position({ x: x - v.w / 2, y: y - v.w / 2 - Math.round(dpi * 0.42) })
+            .width(v.w)
+            .textType("PLAIN")
+            .fontSize(Math.round(dpi * 0.24))
+            .fontWeight(800)
+            .fillColor("#dff1ff")
+            .strokeColor("#0b3a78")
+            .strokeWidth(3)
+            .textAlign("CENTER")
+            .layer("TEXT")
+            .locked(true)
+            .disableHit(true)
+            .attachedTo(id)
+            .disableAttachmentBehavior(["ROTATION", "SCALE"])
+            .metadata({ [MARK]: true })
+            .build()
+        );
+        if (started && prev === undefined) guardBurst(id, x, y, v.w);
+        guards.set(id, sig);
+      }
+      started = true;
       for (const id of snaps.keys()) {
         if (!wanted.has(id)) {
           remove.push(...barIds(id));
@@ -151,6 +275,8 @@ export function watchTokenBars(): void {
 
   OBR.scene.items.onChange(() => void sync());
   OBR.scene.onReadyChange(() => void sync());
+  // Round / conflict changes decide whether a Guard is still in force.
+  OBR.scene.onMetadataChange(() => void sync());
   OBR.scene.grid.onChange(() => {
     snaps.forEach((_s, id) => snaps.set(id, { sig: "", hp: snaps.get(id)?.hp ?? 0 }));
     void sync();
