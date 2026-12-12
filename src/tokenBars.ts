@@ -1,4 +1,4 @@
-import OBR, { buildShape, buildText, type Image, type Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildShape, buildText, type Image, type Item, type Shape } from "@owlbear-rodeo/sdk";
 import { toToken } from "./storage";
 import { barsEnabled } from "./settings";
 import { readCombat } from "./combat";
@@ -45,9 +45,11 @@ function guardBurst(id: string, x: number, y: number, w: number): void {
           .updateItems([bid], (items) => {
             for (const it of items) {
               if (it.type !== "SHAPE") continue;
-              it.width = w * (0.8 + 0.9 * k);
-              it.height = w * (0.8 + 0.9 * k);
-              it.style.strokeOpacity = 1 - k;
+              // The draft type does not narrow on `type`, so cast to the shape we just checked for.
+              const shape = it as Shape;
+              shape.width = w * (0.8 + 0.9 * k);
+              shape.height = w * (0.8 + 0.9 * k);
+              shape.style.strokeOpacity = 1 - k;
             }
           })
           .catch(() => undefined);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { useCharacters, useObrReady, usePlayer, usePortraits, useRoles, useSceneReady } from "./hooks";
+import ConfirmButton from "./ConfirmButton";
 import Portrait from "./Portrait";
 import { turnOrder } from "./turnOrder";
 import { outcome } from "./outcome";
@@ -33,6 +34,7 @@ export default function TrackerApp() {
   const roles = useRoles(ready);
   const pics = usePortraits(ready && sceneReady);
   const [leaderId, setLeaderId] = useState("");
+  const [drawer, setDrawer] = useState(false);
 
   // Only as tall as its content, so the transparent frame never blocks the map underneath.
   useEffect(() => {
@@ -103,96 +105,121 @@ export default function TrackerApp() {
   };
 
   const slots = turnOrder(members, next);
+  const firstUp = slots.findIndex((x) => !x.done);
+  const doneCount = slots.filter((x) => x.done).length;
   const keyCount: Record<string, number> = {};
 
-  const row = (side: Side) => (
-    <div className={`tr-row ${side}`}>
-      <span className="tr-side">{SIDE_LABEL[side]}</span>
-      <div className="tr-chips">
-        {members
-          .filter((m) => m.side === side)
-          .map((m) => {
-            const mine = canEdit(m.token.character, player);
-            return (
-              <span key={m.token.id} className="tr-chip-wrap">
-                <button
-                  className={`tr-chip ${side}${m.acted ? " done" : ""}${!m.acted && next === side ? " ready" : ""}`}
-                  disabled={!mine}
-                  onClick={() => toggleTurn(m)}
-                  title={mine ? (m.acted ? "เล่นครบแล้ว กดเพื่อล้างเทิร์นของรอบนี้" : "กดเมื่อจบเทิร์นของตัวละครนี้") : undefined}
-                >
-                  {m.acted ? "✓ " : ""}
-                  {m.token.character.name}
-                  {m.total > 1 ? ` ${m.taken}/${m.total}` : ""}
-                </button>
-                {gm && (
-                  <>
-                    <button
-                      className="tr-mini"
-                      title="สลับฝั่ง"
-                      onClick={() => setSide(m.token.id, side === "pc" ? "npc" : "pc")}
-                    >
-                      ⇄
-                    </button>
-                    <button className="tr-mini" title="เอาออกจาก conflict" onClick={() => setSide(m.token.id, "out")}>
-                      ✕
-                    </button>
-                  </>
-                )}
-              </span>
-            );
-          })}
-      </div>
-    </div>
-  );
+  const rosterRow = (m: Member) => {
+    const mine = canEdit(m.token.character, player);
+    return (
+      <li key={m.token.id} className={`to-r ${m.side}${m.acted ? " done" : ""}`}>
+        <Portrait c={m.token.character} url={pics[m.token.id]} className="to-r-pt" />
+        <span className="to-r-name">{m.token.character.name}</span>
+        <span className="to-r-turns">
+          {m.taken}/{m.total}
+        </span>
+        <button
+          className="to-ic"
+          disabled={!mine || (m.down && m.taken === 0)}
+          title={m.acted ? "ล้างเทิร์นของรอบนี้" : "ทำเครื่องหมายว่าเล่นแล้ว"}
+          aria-label={m.acted ? "ล้างเทิร์น" : "จบเทิร์น"}
+          onClick={() => toggleTurn(m)}
+        >
+          {m.acted ? "↺" : "✓"}
+        </button>
+        <button
+          className="to-ic"
+          title="สลับฝั่ง"
+          aria-label="สลับฝั่ง"
+          onClick={() => setSide(m.token.id, m.side === "pc" ? "npc" : "pc")}
+        >
+          ⇄
+        </button>
+        <button className="to-ic danger" title="เอาออกจาก conflict" aria-label="เอาออกจาก conflict" onClick={() => setSide(m.token.id, "out")}>
+          ✕
+        </button>
+      </li>
+    );
+  };
 
   return (
-    <main className="tracker" ref={setRootEl}>
+    <main className="to" ref={setRootEl}>
       <AutoRound
         enabled={gm && state.autoRound && roundDone && !result}
         round={state.round}
         advance={() => setCombat({ ...state, round: state.round + 1 }).catch(() => undefined)}
       />
-      <div className="tr-strip" role="list" aria-label="ลำดับเทิร์น">
-        <span className="tr-strip-label">
-          <small>รอบ</small>
+      <div className="to-bar">
+        <div className="to-round" aria-label={`รอบที่ ${state.round}`}>
+          <small>ROUND</small>
           <b>{state.round}</b>
-        </span>
-        {slots.map((s, i) => {
-          const m = s.member;
-          const id = m.token.id;
-          keyCount[id] = (keyCount[id] ?? 0) + 1;
-          const mine = canEdit(m.token.character, player);
-          const ko = m.token.character.hp.current <= 0;
-          const active = !s.done && next === m.side;
-          const firstUp = !s.done && slots.findIndex((x) => !x.done) === i;
-          return (
-            <button
-              key={`${id}-${keyCount[id]}`}
-              role="listitem"
-              className={`tr-orb ${m.side}${s.done ? " done" : ""}${active ? " ready" : ""}${firstUp ? " now" : ""}${ko ? " ko" : ""}`}
-              disabled={!mine}
-              onClick={() => toggleTurn(m)}
-              title={`${m.token.character.name}${m.total > 1 ? ` (เทิร์น ${keyCount[id]}/${m.total})` : ""}${
-                mine ? (s.done ? " · เล่นแล้ว กดเพื่อล้างเทิร์น" : " · กดเมื่อจบเทิร์น") : ""
-              }`}
-            >
-              <Portrait c={m.token.character} url={pics[id]} />
-              {s.done && <i className="tr-check">✓</i>}
+        </div>
+
+        <div className="to-track" role="list" aria-label="ลำดับเทิร์น">
+          {slots.map((s, i) => {
+            const m = s.member;
+            const id = m.token.id;
+            keyCount[id] = (keyCount[id] ?? 0) + 1;
+            const mine = canEdit(m.token.character, player);
+            const ko = m.token.character.hp.current <= 0;
+            const now = i === firstUp;
+            const cls = `to-slot ${m.side}${s.done ? " done" : ""}${now ? " now" : ""}${!s.done && next === m.side ? " ready" : ""}${ko ? " ko" : ""}`;
+            return (
+              <span key={`${id}-${keyCount[id]}`} className="to-cell" role="listitem">
+                {i === firstUp && doneCount > 0 && <i className="to-div" aria-hidden="true" />}
+                <button
+                  className={cls}
+                  disabled={!mine}
+                  onClick={() => toggleTurn(m)}
+                  title={`${m.token.character.name}${m.total > 1 ? ` (เทิร์น ${keyCount[id]}/${m.total})` : ""}${
+                    mine ? (s.done ? " · เล่นแล้ว กดเพื่อล้างเทิร์น" : " · กดเมื่อจบเทิร์น") : ""
+                  }`}
+                >
+                  {now && <span className="to-now-tag">NOW</span>}
+                  <span className="to-orb">
+                    <Portrait c={m.token.character} url={pics[id]} />
+                    {s.done && <i className="to-mark">✓</i>}
+                    {ko && !s.done && <i className="to-mark ko">✕</i>}
+                    {m.total > 1 && (
+                      <em className="to-multi">
+                        {keyCount[id]}/{m.total}
+                      </em>
+                    )}
+                  </span>
+                  {!s.done && <span className="to-name">{m.token.character.name}</span>}
+                </button>
+              </span>
+            );
+          })}
+          {slots.length === 0 && <span className="to-empty">ยังไม่มีตัวละครใน conflict</span>}
+        </div>
+
+        {gm && (
+          <div className="to-actions">
+            <button className="to-next" onClick={() => setCombat({ ...state, round: state.round + 1 }).catch(() => undefined)}>
+              รอบถัดไป ▸
             </button>
-          );
-        })}
-        {slots.length === 0 && <span className="tr-empty">ยังไม่มีตัวละครใน conflict</span>}
-      </div>
-      <div className="tr-banner">
-        <span className={`tr-ribbon ${next ?? ""}`}>{next ? `ตาฝั่ง${SIDE_LABEL[next]}` : "ทุกคนเล่นครบแล้ว"}</span>
-        <small>ได้ Initiative: {SIDE_LABEL[state.first]}</small>
-        {result && (
-          <span className={`tr-result ${result}`}>{result === "win" ? "ศัตรูล้มหมดแล้ว — ชนะ!" : "ผู้เล่นล้มหมด — พ่ายแพ้"}</span>
+            <button
+              className={`to-gear${drawer ? " on" : ""}`}
+              aria-expanded={drawer}
+              aria-label="ตัวควบคุม GM"
+              title="ตัวควบคุม GM"
+              onClick={() => setDrawer(!drawer)}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor">
+                <path d="M19.4 13a7.7 7.7 0 000-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 00-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 000 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.4 1 2-3.4-2-1.6zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" />
+              </svg>
+            </button>
+          </div>
         )}
+      </div>
+
+      <div className="to-sub">
+        <span className={`to-ribbon ${next ?? ""}`}>{next ? `ตาฝั่ง${SIDE_LABEL[next]}` : "ทุกคนเล่นครบแล้ว"}</span>
+        <span className="to-first">ได้ Initiative: {SIDE_LABEL[state.first]}</span>
         {state.init && (
           <span
-            className={`tr-init ${state.init.ok ? "ok" : "bad"}`}
+            className={`to-init ${state.init.ok ? "ok" : "bad"}`}
             title={state.init.rolls
               .map((r) => `${r.leader ? "หัวหน้า " : ""}${r.name}: ${r.total}${r.fumble ? " (Fumble)" : r.crit ? " (Critical)" : ""} ${r.ok ? "✓" : "✗"}`)
               .join("\n")}
@@ -201,23 +228,17 @@ export default function TrackerApp() {
             {state.init.bonus > 0 ? ` (+${state.init.bonus})` : ""}
           </span>
         )}
-        {gm && (
-          <span className="tr-gm">
-            <button className="primary small-btn" onClick={() => setCombat({ ...state, round: state.round + 1 })}>
-              รอบถัดไป
-            </button>
-            <button className="danger" onClick={() => setCombat({ ...state, active: false })}>
-              จบ
-            </button>
-          </span>
+        {result && (
+          <span className={`to-result ${result}`}>{result === "win" ? "ศัตรูล้มหมดแล้ว — ชนะ!" : "ผู้เล่นล้มหมด — พ่ายแพ้"}</span>
         )}
       </div>
-      {gm && (
-        <details className="tr-gm-panel">
-          <summary>ตัวควบคุม GM</summary>
-          <div className="tr-gm tr-gm-tools">
+
+      {gm && drawer && (
+        <div className="to-drawer">
+          <div className="to-tools">
             {pcs.length > 0 && (
               <select
+                className="to-select"
                 value={leader?.token.id ?? ""}
                 aria-label="หัวหน้ากลุ่มตอนทอย Initiative"
                 onChange={(e) => setLeaderId(e.target.value)}
@@ -230,28 +251,46 @@ export default function TrackerApp() {
               </select>
             )}
             <button
+              className="to-btn primary"
               disabled={!canRollInit}
               title={canRollInit ? "ทอย Initiative Group Check ให้ทั้งทีมผู้เล่น" : "ต้องมีทั้งฝั่งผู้เล่นและศัตรู"}
               onClick={rollInit}
             >
               ทอย Initiative
             </button>
-            <button onClick={() => setCombat({ ...state, first: state.first === "pc" ? "npc" : "pc" })}>
+            <button className="to-btn" onClick={() => setCombat({ ...state, first: state.first === "pc" ? "npc" : "pc" })}>
               สลับฝั่ง Initiative
             </button>
-            <label className="tr-check-opt">
+            <label className="to-switch">
               <input
                 type="checkbox"
                 checked={state.autoRound}
                 onChange={(e) => setCombat({ ...state, autoRound: e.target.checked }).catch(() => undefined)}
               />
-              เริ่มรอบใหม่อัตโนมัติ
+              <span aria-hidden="true" />
+              รอบใหม่อัตโนมัติ
             </label>
+            <ConfirmButton
+              className="to-btn danger"
+              question="จบ Conflict?"
+              onConfirm={() => setCombat({ ...state, active: false }).catch(() => undefined)}
+            >
+              จบ Conflict
+            </ConfirmButton>
           </div>
-          {row("pc")}
-          {row("npc")}
+          <div className="to-roster">
+            <section className="pc">
+              <h4>ผู้เล่น</h4>
+              <ul>{pcs.map(rosterRow)}</ul>
+            </section>
+            <section className="npc">
+              <h4>ศัตรู</h4>
+              <ul>{foes.map(rosterRow)}</ul>
+            </section>
+          </div>
           {excluded.length > 0 && (
             <select
+              className="to-select"
               value=""
               aria-label="เพิ่มตัวละครกลับเข้า conflict"
               onChange={(e) => e.target.value && setSide(e.target.value, undefined)}
@@ -264,7 +303,7 @@ export default function TrackerApp() {
               ))}
             </select>
           )}
-        </details>
+        </div>
       )}
     </main>
   );

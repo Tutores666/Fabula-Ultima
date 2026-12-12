@@ -121,7 +121,8 @@ export function watchTracker(): void {
         await OBR.popover.open({
           id: TRACKER_POPOVER_ID,
           url: `${window.location.origin}/tracker.html`,
-          width: 760,
+          // Never wider than the screen, so the bar does not spill over on laptops and tablets.
+          width: Math.min(760, Math.max(300, Math.round(width) - 16)),
           height: 170,
           hidePaper: true,
           disableClickAway: true,
