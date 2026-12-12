@@ -6,13 +6,14 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
-      // Four pages: the sheet popover, the always-on background page, the dice overlay and the token command window.
+      // Six pages: sheet popover, background page, dice overlay, token command window, round tracker and party panel.
       input: {
         main: resolve(__dirname, "index.html"),
         background: resolve(__dirname, "background.html"),
         dice: resolve(__dirname, "dice.html"),
         action: resolve(__dirname, "action.html"),
         tracker: resolve(__dirname, "tracker.html"),
+        party: resolve(__dirname, "party.html"),
       },
     },
   },
